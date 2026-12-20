@@ -7,6 +7,7 @@
 #include "tier0/vprof.h"
 #include "server.h"
 #include "host_cmd.h"
+#include "async_preload.h"
 #include "keys.h"
 #include "screen.h"
 #include "vengineserver_impl.h"
@@ -868,6 +869,7 @@ command from the console.  Active clients are kicked off.
 */
 void Host_Map_f( const CCommand &args )
 {
+	g_AsyncPreload.AbortBackgroundMapJob();
 	Host_Map_Helper( args, false, false, false );
 }
 
@@ -1012,6 +1014,7 @@ CON_COMMAND( reload, "Reload the most recent saved game (add setpos to jump to c
 //-----------------------------------------------------------------------------
 void Host_Changelevel_f( const CCommand &args )
 {
+	g_AsyncPreload.AbortBackgroundMapJob();
 	if ( args.ArgC() < 2 )
 	{
 		ConMsg( "changelevel <levelname> : continue game on a new level\n" );

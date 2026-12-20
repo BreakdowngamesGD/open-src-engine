@@ -228,10 +228,17 @@ bool CFontTextureCache::GetTextureForChars( vgui::HFont font, vgui::FontDrawType
 					fontWide += ( a + c );
 				}
 
+				// Pad antialiased glyph slots by 1 texel on all sides so antialiased edges are never clipped
+				// or bled into neighboring glyphs on the texture page.
+				const int nPad = ( winFont->GetFlags() & vgui::ISurface::FONTFLAG_ANTIALIAS ) ? 1 : 0;
+
 				// Get a texture to render into
 				int page, drawX, drawY, twide, ttall;
-				if ( !AllocatePageForChar( fontWide, fontTall, page, drawX, drawY, twide, ttall ) )
+				if ( !AllocatePageForChar( fontWide + nPad * 2, fontTall + nPad * 2, page, drawX, drawY, twide, ttall ) )
 					return false;
+
+				drawX += nPad;
+				drawY += nPad;
 
 				// accumulate data to pass to GetCharsRGBA below
 				newEntries[	numNewChars ].page		= page;
@@ -435,10 +442,10 @@ bool CFontTextureCache::AllocatePageForChar(int charWide, int charTall, int &pag
 		// make sure we have room on the current line of the texture page
 		if ( nNextX > page.wide )
 		{
-			// move down a line
+			// move down a line (leave 1px vertical gutter between rows)
 			page.nextX = 0;
 			nNextX = charWide;
-			page.nextY += page.tallestCharOnLine;
+			page.nextY += page.tallestCharOnLine + 1;
 			page.tallestCharOnLine = charTall;
 		}
 		page.tallestCharOnLine = max( page.tallestCharOnLine, (short)charTall );

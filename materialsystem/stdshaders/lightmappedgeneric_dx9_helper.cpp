@@ -18,6 +18,7 @@
 
 ConVar mat_disable_lightwarp( "mat_disable_lightwarp", "0" );
 ConVar mat_disable_fancy_blending( "mat_disable_fancy_blending", "0" );
+ConVar mat_lightmap_bicubic( "mat_lightmap_bicubic", "-1", FCVAR_ARCHIVE, "Bicubic lightmap filtering (-1=auto on High/Very High shader detail, 0=off, 1=force on)" );
 ConVar mat_fullbright( "mat_fullbright","0", FCVAR_CHEAT );
 ConVar my_mat_fullbright( "mat_fullbright","0", FCVAR_CHEAT );
 extern ConVar r_flashlight_version2;
@@ -920,12 +921,19 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			DECLARE_DYNAMIC_PIXEL_SHADER( lightmappedgeneric_ps20b );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATH,  bPixelShaderFastPath || pContextData->m_bPixelShaderForceFastPathBecauseOutline );
  			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATHENVMAPCONTRAST,  bPixelShaderFastPath && envmapContrast == 1.0f );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, GetRadialPixelFogCombo( pShaderAPI ) );
 			
 			// Don't write fog to alpha if we're using translucency
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bWriteDepthToAlpha );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA, bWriteWaterFogToAlpha );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( LIGHTING_PREVIEW, nFixedLightingMode );
+			int nBicubicMode = mat_lightmap_bicubic.GetInt();
+			bool bWantBicubic = ( nBicubicMode < 0 ) ? !g_pConfig->ReduceFillrate() : ( nBicubicMode > 0 );
+			bool bUseBicubicLightmap = bWantBicubic &&
+				!g_pConfig->ReduceFillrate() &&
+				g_pHardwareConfig->MaxTextureWidth() >= 1024 &&
+				g_pHardwareConfig->MaxTextureHeight() >= 512;
+			SET_DYNAMIC_PIXEL_SHADER_COMBO( BICUBIC_LIGHTMAP, bUseBicubicLightmap );
 			
 			SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, lightmappedgeneric_ps20b );
 		}

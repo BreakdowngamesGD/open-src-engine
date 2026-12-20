@@ -11,7 +11,7 @@
 // Fix for VS 2010 build errors copied from Dota
 #if !defined( NEW_DXSDK ) && ( _MSC_VER >= 1600 )
 #undef KSDATAFORMAT_SUBTYPE_WAVEFORMATEX
-//#undef KSDATAFORMAT_SUBTYPE_PCM
+#undef KSDATAFORMAT_SUBTYPE_PCM
 #undef KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
 #endif
 #include <ksmedia.h>
@@ -651,7 +651,8 @@ bool CAudioDirectSound::SNDDMA_InitInterleaved( LPDIRECTSOUND lpDS, WAVEFORMATEX
     wfx.Format.cbSize                 = 22; // size from after this to end of extensible struct. sizeof(WORD + DWORD + GUID)
     wfx.Samples.wValidBitsPerSample   = lpFormat->wBitsPerSample;
   //wfx.dwChannelMask                 = SET ABOVE BASED ON COMMAND LINE PARAMETERS
-    wfx.SubFormat                     = KSDATAFORMAT_SUBTYPE_PCM;
+    static const GUID s_KSDATAFORMAT_SUBTYPE_PCM = { 0x00000001, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
+    wfx.SubFormat                     = s_KSDATAFORMAT_SUBTYPE_PCM;
 
     // setup the DirectSound
     DSBUFFERDESC            dsbdesc = { 0 };  // DirectSoundBuffer descriptor	

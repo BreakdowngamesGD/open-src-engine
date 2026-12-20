@@ -449,7 +449,20 @@ private:
 	MESSAGE_FUNC_CHARPTR( RunEngineCommand, "RunEngineCommand", command );
 	MESSAGE_FUNC( FinishDialogClose, "FinishDialogClose" );
 
+	// 4-game hub submenu state (only active when GameMenu.res defines MenuCategory items)
+	char m_szMenuCategory[32];
+	char m_szSelectedGame[32];
+	bool m_bWasInGame;
+	bool m_bHubGameSelected;
+
+	// Stage 3 backdrop crossfade (1.0 -> 0.0 over 0.5s after SIGNONSTATE_FULL + 2 frames)
+	int m_nBgFadeWaitFrames;
+	float m_flBgFadeStartTime;
+	bool m_bBgFadeComplete;
+
 public:
+	const char *GetSelectedGame( void ) const { return m_szSelectedGame; }
+	bool HasActiveHubGame( void ) const { return m_bHubGameSelected; }
 	MESSAGE_FUNC_CHARPTR( RunMenuCommand, "RunMenuCommand", command );
 };
 

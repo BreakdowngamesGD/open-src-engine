@@ -2383,10 +2383,13 @@ void CSaveRestore::EntityPatchWrite( CSaveRestoreData *pSaveData, const char *le
 	}
 
 	size = 0;
-	for ( i = 0; i < pSaveData->NumEntities(); i++ )
+	if ( pSaveData && pSaveData->NumEntities() > 0 && pSaveData->GetEntityInfo( 0 ) )
 	{
-		if ( pSaveData->GetEntityInfo(i)->flags & FENTTABLE_REMOVED )
-			size++;
+		for ( i = 0; i < pSaveData->NumEntities(); i++ )
+		{
+			if ( pSaveData->GetEntityInfo(i)->flags & FENTTABLE_REMOVED )
+				size++;
+		}
 	}
 
 	int nBytesEntityPatch = sizeof(int) + size * sizeof(int);
@@ -2395,10 +2398,13 @@ void CSaveRestore::EntityPatchWrite( CSaveRestoreData *pSaveData, const char *le
 
 	// Patch count
 	buffer.Put( &size, sizeof(int) );
-	for ( i = 0; i < pSaveData->NumEntities(); i++ )
+	if ( pSaveData && pSaveData->NumEntities() > 0 && pSaveData->GetEntityInfo( 0 ) )
 	{
-		if ( pSaveData->GetEntityInfo(i)->flags & FENTTABLE_REMOVED )
-			buffer.Put( &i, sizeof(int) );
+		for ( i = 0; i < pSaveData->NumEntities(); i++ )
+		{
+			if ( pSaveData->GetEntityInfo(i)->flags & FENTTABLE_REMOVED )
+				buffer.Put( &i, sizeof(int) );
+		}
 	}
 
 

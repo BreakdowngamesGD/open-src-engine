@@ -64,6 +64,7 @@ public:
 		SetDefaultColor(GetSchemeColor("ScrollBarButton.FgColor", pScheme), GetSchemeColor("ScrollBarButton.BgColor", pScheme));
 		SetArmedColor(GetSchemeColor("ScrollBarButton.ArmedFgColor", pScheme), GetSchemeColor("ScrollBarButton.ArmedBgColor", pScheme));
 		SetDepressedColor(GetSchemeColor("ScrollBarButton.DepressedFgColor", pScheme), GetSchemeColor("ScrollBarButton.DepressedBgColor", pScheme));
+		SetSelectedColor(GetSchemeColor("ScrollBarButton.DepressedFgColor", pScheme), GetSchemeColor("ScrollBarButton.DepressedBgColor", pScheme));
 	}
 
 	// Don't request focus.
@@ -79,6 +80,7 @@ public:
 		if (IsUseCaptureMouseEnabled())
 		{
 			{
+				ForceDepressed(true);
 				SetSelected(true);
 				Repaint();
 			}
@@ -98,6 +100,7 @@ public:
 		if (IsUseCaptureMouseEnabled())
 		{
 			{
+				ForceDepressed(false);
 				SetSelected(false);
 				Repaint();
 			}

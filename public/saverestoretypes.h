@@ -102,7 +102,11 @@ struct levellist_t
 
 struct EHandlePlaceholder_t // Engine does some of the game writing (alas, probably shouldn't), but can't see ehandle.h
 {
+#ifdef _WIN64
+	unsigned long i; // Match CBaseHandle::m_Index (4 bytes) in Win64 server.dll
+#else
 	uintp i;
+#endif
 };
 
 //-------------------------------------

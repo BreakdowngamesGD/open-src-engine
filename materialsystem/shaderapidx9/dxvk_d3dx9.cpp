@@ -12,6 +12,9 @@
 #ifdef DXVK
 
 #include "togl/rendermechanism.h"
+#if defined(_MSC_VER) && !defined(DXVK_ULONG)
+typedef unsigned long DXVK_ULONG;
+#endif
 #include "tier0/dbg.h"
 #include <math.h>
 #include <new>
@@ -364,9 +367,11 @@ HRESULT WINAPI D3DXCompileShader( const char *src_data, UINT data_len, const D3D
 // Used by CShaderDeviceMgrDx8::GetVidMemBytes (wmi.cpp on Windows). D3D9 has no way to ask
 // for the amount of video memory per adapter; the engine only uses it to pick default
 // texture quality settings.
+#ifndef _WIN32
 uint64 GetVidMemBytes( void )
 {
 	return 2048ull * 1024 * 1024;
 }
+#endif
 
 #endif // DXVK

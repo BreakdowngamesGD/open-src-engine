@@ -431,6 +431,9 @@ FORCEINLINE void InitIntParam( int nIndex, IMaterialVar **params, int nValue )
 
 class ConVar;
 
+extern ConVar r_fog_radial;
+int GetRadialPixelFogCombo( IShaderDynamicAPI *pShaderAPI );
+
 #ifdef _DEBUG
 extern ConVar mat_envmaptintoverride;
 extern ConVar mat_envmaptintscale;

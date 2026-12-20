@@ -147,7 +147,7 @@ bool CShaderDeviceMgrDx8::Connect( CreateInterfaceFn factory )
 	gGL = ToGLConnectLibraries( factory );
 #endif
 
-#if defined( DXVK )
+#if defined( DXVK ) && !defined( _WIN32 )
 	// DXVK-native must be told which window system the HWNDs belong to: the engine's
 	// windows are SDL2 windows. Respect an explicit choice from the environment.
 	setenv( "DXVK_WSI_DRIVER", "SDL2", 0 );

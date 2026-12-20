@@ -1956,9 +1956,38 @@ bool CMDLCache::ReadFileNative( char *pFileName, const char *pPath, CUtlBuffer &
 		// Read the PC version
 		bOk = g_pFullFileSystem->ReadFile( pFileName, pPath, buf, nMaxBytes );
 
+		// Fallback for VPK/packed assets if ReadFile returned 0 bytes or truncated studiohdr
+		if ( !bOk || ( type == MDLCACHE_STUDIOHDR && ( !buf.PeekGet() || buf.TellMaxPut() < (int)sizeof( studiohdr_t ) ) ) )
+		{
+			FileHandle_t fh = g_pFullFileSystem->Open( pFileName, "rb", pPath );
+			if ( fh != FILESYSTEM_INVALID_HANDLE )
+			{
+				int nFileSize = g_pFullFileSystem->Size( fh );
+				int nToRead = ( nMaxBytes > 0 && nMaxBytes < nFileSize ) ? nMaxBytes : nFileSize;
+				if ( nToRead > 0 )
+				{
+					buf.Clear();
+					buf.EnsureCapacity( nToRead );
+					int nRead = g_pFullFileSystem->Read( buf.Base(), nToRead, fh );
+					if ( nRead > 0 )
+					{
+						buf.SeekPut( CUtlBuffer::SEEK_HEAD, nRead );
+						buf.SeekGet( CUtlBuffer::SEEK_HEAD, 0 );
+						bOk = true;
+					}
+				}
+				g_pFullFileSystem->Close( fh );
+			}
+		}
+
 		if( bOk && type == MDLCACHE_STUDIOHDR )
 		{
 			studiohdr_t* pStudioHdr = ( studiohdr_t* ) buf.PeekGet();
+			if ( !pStudioHdr || buf.TellMaxPut() < (int)sizeof( studiohdr_t ) )
+			{
+				DevWarning( "CMDLCache::ReadFileNative: '%s' returned empty or truncated studiohdr (%d bytes)\n", pFileName ? pFileName : "<null>", buf.TellMaxPut() );
+				return false;
+			}
 
 			if ( pStudioHdr->studiohdr2index == 0 )
 			{

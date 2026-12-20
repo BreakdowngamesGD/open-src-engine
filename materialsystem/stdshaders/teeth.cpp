@@ -29,6 +29,8 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+static ConVar mat_teeth_fix( "mat_teeth_fix", "1", FCVAR_ARCHIVE, "Fix uninitialized EyePos and zero PhongExponent white-out in Teeth shader" );
+
 DEFINE_FALLBACK_SHADER( Teeth, Teeth_DX9 )
 
 extern ConVar r_flashlight_version2;
@@ -212,7 +214,12 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 
 			Vector4D lighting;
 			params[FORWARD]->GetVecValue( lighting.Base(), 3 );
-			lighting[3] = params[ILLUMFACTOR]->GetFloatValue();
+			float flIllum = params[ILLUMFACTOR]->GetFloatValue();
+			if ( mat_teeth_fix.GetBool() )
+			{
+				flIllum = clamp( flIllum, 0.0f, 1.0f );
+			}
+			lighting[3] = flIllum;
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, lighting.Base() );
 
 			LightState_t lightState;
@@ -244,13 +251,21 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					// ps_2_b version which does Phong
 					if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
-						Vector4D vSpecExponent;
-						vSpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
-
-						pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vSpecExponent.Base(), 1 );
+						if ( mat_teeth_fix.GetBool() )
+						{
+							float flSpecExp = params[PHONGEXPONENT]->GetFloatValue();
+							vEyePos_SpecExponent[3] = ( flSpecExp > 0.0f ) ? flSpecExp : 10.0f;
+							pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
+						}
+						else
+						{
+							Vector4D vSpecExponent;
+							vSpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
+							pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vSpecExponent.Base(), 1 );
+						}
 
 						DECLARE_DYNAMIC_PIXEL_SHADER( teeth_bump_ps20b );
-						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, GetRadialPixelFogCombo( pShaderAPI ) );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS,  lightState.m_nNumLights );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( AMBIENT_LIGHT, lightState.m_bAmbientLight ? 1 : 0 );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
@@ -258,6 +273,12 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					}
 					else
 					{
+						if ( mat_teeth_fix.GetBool() )
+						{
+							float flSpecExp = params[PHONGEXPONENT]->GetFloatValue();
+							vEyePos_SpecExponent[3] = ( flSpecExp > 0.0f ) ? flSpecExp : 10.0f;
+							pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
+						}
 						DECLARE_DYNAMIC_PIXEL_SHADER( teeth_bump_ps20 );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS, lightState.m_nNumLights );
@@ -278,12 +299,21 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 					SET_DYNAMIC_VERTEX_SHADER( teeth_bump_vs30 );
 
-					Vector4D vSpecExponent;
-					vSpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
-					pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vSpecExponent.Base(), 1 );
+					if ( mat_teeth_fix.GetBool() )
+					{
+						float flSpecExp = params[PHONGEXPONENT]->GetFloatValue();
+						vEyePos_SpecExponent[3] = ( flSpecExp > 0.0f ) ? flSpecExp : 10.0f;
+						pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
+					}
+					else
+					{
+						Vector4D vSpecExponent;
+						vSpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
+						pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vSpecExponent.Base(), 1 );
+					}
 
 					DECLARE_DYNAMIC_PIXEL_SHADER( teeth_bump_ps30 );
-					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, GetRadialPixelFogCombo( pShaderAPI ) );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS,  lightState.m_nNumLights );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( AMBIENT_LIGHT, lightState.m_bAmbientLight ? 1 : 0 );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
@@ -314,7 +344,7 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
 						DECLARE_DYNAMIC_PIXEL_SHADER( teeth_ps20b );
-						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, GetRadialPixelFogCombo( pShaderAPI ) );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
 						SET_DYNAMIC_PIXEL_SHADER( teeth_ps20b );
 					}
@@ -340,7 +370,7 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					SET_DYNAMIC_VERTEX_SHADER( teeth_vs30 );
 
 					DECLARE_DYNAMIC_PIXEL_SHADER( teeth_ps30 );
-					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, GetRadialPixelFogCombo( pShaderAPI ) );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
 					SET_DYNAMIC_PIXEL_SHADER( teeth_ps30 );
 				}

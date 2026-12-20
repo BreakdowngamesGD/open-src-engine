@@ -11,14 +11,18 @@
 #endif
 
 #if defined( _WIN32 ) && !defined( _X360 )
+#define _KSMEDIA_
 #include "winlite.h"
+#undef _KSMEDIA_
 #elif defined(POSIX)
 typedef void *HDC;
 #endif
 
 #include "appframework/ilaunchermgr.h"
 #ifdef DXVK
-#include "togl/dxvk_d3d9.h" // Windows types (RECT, GUID, LONG, ...) from DXVK
+#ifndef _WIN32
+#include "togl/dxvk_d3d9.h"
+#endif // Windows types (RECT, GUID, LONG, ...) from DXVK
 #endif
 
 #include "basetypes.h"

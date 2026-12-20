@@ -414,7 +414,7 @@ namespace ImageLoader
 	// convert back and forth from D3D format to ImageFormat, regardless of
 	// whether it's supported or not
 	//-----------------------------------------------------------------------------
-#if !defined( DXVK ) || defined( DXVK_D3D9_H )
+#if !defined( DXVK ) || defined( DXVK_D3D9_H ) || defined( _MSC_VER )
 	ImageFormat D3DFormatToImageFormat( D3DFORMAT format );
 	D3DFORMAT ImageFormatToD3DFormat( ImageFormat format );
 #endif
@@ -578,6 +578,7 @@ namespace ImageLoader
 	{
 		return ( fmt == IMAGE_FORMAT_DXT1_RUNTIME ) || ( fmt == IMAGE_FORMAT_DXT5_RUNTIME );
 	}
+
 
 } // end namespace ImageLoader
 

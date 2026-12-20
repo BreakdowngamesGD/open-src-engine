@@ -465,8 +465,8 @@ void Button::ApplySchemeSettings(IScheme *pScheme)
 	_armedFgColor = GetSchemeColor("Button.ArmedTextColor", _defaultFgColor, pScheme);
 	_armedBgColor = GetSchemeColor("Button.ArmedBgColor", _defaultBgColor, pScheme);
 
-	_selectedFgColor = GetSchemeColor("Button.SelectedTextColor", _selectedFgColor, pScheme);
-	_selectedBgColor = GetSchemeColor("Button.SelectedBgColor", _selectedBgColor, pScheme);
+	_selectedFgColor = GetSchemeColor("Button.SelectedTextColor", _defaultFgColor, pScheme);
+	_selectedBgColor = GetSchemeColor("Button.SelectedBgColor", _defaultBgColor, pScheme);
 
 	_depressedFgColor = GetSchemeColor("Button.DepressedTextColor", _defaultFgColor, pScheme);
 	_depressedBgColor = GetSchemeColor("Button.DepressedBgColor", _defaultBgColor, pScheme);

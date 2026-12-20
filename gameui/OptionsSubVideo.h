@@ -60,6 +60,8 @@ private:
 	vgui::ComboBox		*m_pMode;
 	vgui::ComboBox		*m_pWindowed;
 	vgui::ComboBox		*m_pAspectRatio;
+	vgui::ComboBox		*m_pHudAspectRatio;
+	vgui::ComboBox		*m_pHDR;
 	vgui::ComboBox		*m_pVRMode;
 	vgui::Button		*m_pGammaButton;
 	vgui::Button		*m_pAdvanced;

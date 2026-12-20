@@ -823,9 +823,16 @@ void InitMaterialSystemConfig( bool bInEditMode )
 //-----------------------------------------------------------------------------
 void UpdateMaterialSystemConfig( void )
 {
+	static bool s_bForcedFullbrightNoLightdata = false;
 	if ( host_state.worldbrush && !host_state.worldbrush->lightdata )
 	{
 		mat_fullbright.SetValue( 1 );
+		s_bForcedFullbrightNoLightdata = true;
+	}
+	else if ( s_bForcedFullbrightNoLightdata && host_state.worldbrush && host_state.worldbrush->lightdata )
+	{
+		mat_fullbright.SetValue( 0 );
+		s_bForcedFullbrightNoLightdata = false;
 	}
 	
 	// apply the settings in the material system

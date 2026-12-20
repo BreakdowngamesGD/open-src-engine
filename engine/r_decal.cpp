@@ -546,10 +546,12 @@ static WorldDecalHandle_t DecalToHandle( decal_t *pDecal )
 	return static_cast<WorldDecalHandle_t> (decalIndex);
 }
 
+static ConVar r_decals_max_pool( "r_decals_max_pool", "4096", FCVAR_ARCHIVE, "Engine-internal maximum world decal pool size (takes effect on map load)", true, 64, true, 16384 );
+
 // Init the decal pool
 void R_DecalInit( void )
 {
-	g_nMaxDecals = Q_atoi( r_decals.GetDefault() );
+	g_nMaxDecals = MAX( Q_atoi( r_decals.GetDefault() ), r_decals_max_pool.GetInt() );
 	g_nMaxDecals = MAX(64, g_nMaxDecals);
 	Assert( g_DecalAllocator.Count() == 0 );
 	g_nDynamicDecals = 0;

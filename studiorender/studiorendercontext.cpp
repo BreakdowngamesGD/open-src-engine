@@ -2173,6 +2173,12 @@ int CStudioRenderContext::ComputeRenderLOD( IMatRenderContext *pRenderContext,
 	if ( lod != -1 )
 		return clamp( lod, info.m_pHardwareData->m_RootLOD, lastlod );
 
+	static ConVarRef r_lod_lock_high( "r_lod_lock_high" );
+	if ( info.m_pHardwareData->m_RootLOD == 0 && r_lod_lock_high.IsValid() && r_lod_lock_high.GetBool() )
+	{
+		return 0;
+	}
+
 	float screenSize = pRenderContext->ComputePixelWidthOfSphere( origin, 0.5f );
 	lod = ComputeModelLODAndMetric( info.m_pHardwareData, screenSize, pMetric ); 
 

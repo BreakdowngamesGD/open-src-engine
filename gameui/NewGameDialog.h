@@ -72,6 +72,7 @@ class CNewGameDialog : public vgui::Frame
 public:
 	MESSAGE_FUNC( FinishScroll,	"FinishScroll" );
 	MESSAGE_FUNC( StartGame, "StartGame" );
+	MESSAGE_FUNC_PTR( OnCheckButtonChecked, "CheckButtonChecked", panel );
 
 	CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode );
 	~CNewGameDialog();
@@ -119,6 +120,7 @@ private:
 	CFooterPanel		*m_pFooter;
 	bool				m_bCommentaryMode;
 	vgui::Label			*m_pCommentaryLabel;
+	vgui::CheckButton	*m_pCommentaryCheckbox;
 
 	// Xbox
 	void	ScrollSelectionPanels( EScrollDirection dir );

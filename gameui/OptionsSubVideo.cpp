@@ -42,6 +42,8 @@ extern IMaterialSystem *materials;
 
 using namespace vgui;
 
+static ConVar cl_hud_aspect_ratio( "cl_hud_aspect_ratio", "0", FCVAR_ARCHIVE, "HUD aspect ratio mode (0=Fit Display, 1=4:3, 2=16:9, 3=16:10)." );
+
 //-----------------------------------------------------------------------------
 // Purpose: aspect ratio mappings (for normal/widescreen combo)
 //-----------------------------------------------------------------------------
@@ -426,9 +428,44 @@ public:
 		m_pMotionBlur->AddItem("#gameui_disabled", NULL);
 		m_pMotionBlur->AddItem("#gameui_enabled", NULL);
 
+		m_pClassicEffects = new ComboBox( this, "ClassicEffects", 3, false );
+		m_pClassicEffects->AddItem( "#GameUI_ClassicEffects_Off", NULL );
+		m_pClassicEffects->AddItem( "#GameUI_ClassicEffects_On", NULL );
+		m_pClassicEffects->AddItem( "#GameUI_ClassicEffects_AsReleased", NULL );
+
+		m_pD3D9Ex = new ComboBox( this, "D3D9Ex", 2, false );
+		m_pD3D9Ex->AddItem( "#gameui_disabled", NULL );
+		m_pD3D9Ex->AddItem( "#gameui_enabled", NULL );
+
 		LoadControlSettings( "resource/OptionsSubVideoAdvancedDlg.res" );
 		MoveToCenterOfScreen();
 		SetSizeable( false );
+
+		// Hide any optional controls not positioned in the active OptionsSubVideoAdvancedDlg.res so they don't glitch at (0, 0)
+		Panel *pOptionalAdvanced[] = { m_pHDR, m_pClassicEffects, m_pD3D9Ex };
+		for ( int i = 0; i < ARRAYSIZE( pOptionalAdvanced ); ++i )
+		{
+			if ( pOptionalAdvanced[i] )
+			{
+				int x = 0, y = 0;
+				pOptionalAdvanced[i]->GetPos( x, y );
+				if ( x == 0 && y == 0 )
+				{
+					pOptionalAdvanced[i]->SetVisible( false );
+				}
+			}
+		}
+
+		// Hide legacy non-functional "Use 'bloom' effect when available" checkbox if defined in a .res override
+		const char *pszDeadBloomNames[] = { "Bloom", "BloomCheckButton", "BloomCheckbox", "UseBloom" };
+		for ( int i = 0; i < ARRAYSIZE( pszDeadBloomNames ); ++i )
+		{
+			if ( Panel *pDeadBloom = FindChildByName( pszDeadBloomNames[i] ) )
+			{
+				pDeadBloom->SetVisible( false );
+				pDeadBloom->SetEnabled( false );
+			}
+		}
 
 		m_pDXLevel->SetEnabled(false);
 		
@@ -721,7 +758,7 @@ public:
 		ApplyChangesToConVar( "mat_antialias", m_nAAModes[nActiveAAItem].m_nNumSamples );
 		ApplyChangesToConVar( "mat_aaquality", m_nAAModes[nActiveAAItem].m_nQualityLevel );
 
-		if( m_pHDR->IsEnabled() )
+		if( m_pHDR && m_pHDR->IsVisible() && m_pHDR->IsEnabled() )
 		{
 			ConVarRef mat_hdr_level("mat_hdr_level");
 			Assert( mat_hdr_level.IsValid() );
@@ -777,6 +814,25 @@ public:
 		ApplyChangesToConVar( "mat_colorcorrection", m_pColorCorrection->GetActiveItem() );
 
 		ApplyChangesToConVar( "mat_motion_blur_enabled", m_pMotionBlur->GetActiveItem() );
+
+		if ( m_pClassicEffects && m_pClassicEffects->IsVisible() )
+		{
+			int nClassic = m_pClassicEffects->GetActiveItem();
+			bool bClassicOn = ( nClassic == 1 );
+			ConVarRef r_classic_fire( "r_classic_fire" );
+			ConVarRef r_classic_blood( "r_classic_blood" );
+			if ( r_classic_fire.IsValid() )
+				r_classic_fire.SetValue( bClassicOn ? 1 : 0 );
+			if ( r_classic_blood.IsValid() )
+				r_classic_blood.SetValue( bClassicOn ? 1 : 0 );
+		}
+
+		if ( m_pD3D9Ex && m_pD3D9Ex->IsVisible() && m_pD3D9Ex->IsEnabled() )
+		{
+			ConVarRef mat_disable_d3d9ex( "mat_disable_d3d9ex" );
+			if ( mat_disable_d3d9ex.IsValid() )
+				mat_disable_d3d9ex.SetValue( m_pD3D9Ex->GetActiveItem() == 0 ? 1 : 0 );
+		}
 		
 		CCvarSlider *pFOV = (CCvarSlider *)FindChildByName( "FOVSlider" );
 		if ( pFOV ) 
@@ -827,7 +883,34 @@ public:
 		}
 
 		m_pShaderDetail->ActivateItem( mat_reducefillrate.GetBool() ? 0 : 1 );
-		m_pHDR->ActivateItem(clamp(mat_hdr_level.GetInt(), 0, 2));
+		if ( m_pHDR && m_pHDR->IsVisible() )
+			m_pHDR->ActivateItem(clamp(mat_hdr_level.GetInt(), 0, 2));
+
+		if ( m_pClassicEffects && m_pClassicEffects->IsVisible() )
+		{
+			ConVarRef r_classic_fire( "r_classic_fire" );
+			ConVarRef r_classic_blood( "r_classic_blood" );
+			bool bHasClassic = r_classic_fire.IsValid() || r_classic_blood.IsValid();
+			m_pClassicEffects->SetEnabled( bHasClassic );
+			bool bClassicOn = ( r_classic_fire.IsValid() && r_classic_fire.GetBool() ) ||
+			                  ( r_classic_blood.IsValid() && r_classic_blood.GetBool() );
+			m_pClassicEffects->ActivateItem( bClassicOn ? 1 : 0 );
+		}
+
+		if ( m_pD3D9Ex && m_pD3D9Ex->IsVisible() )
+		{
+			ConVarRef mat_disable_d3d9ex( "mat_disable_d3d9ex" );
+			if ( mat_disable_d3d9ex.IsValid() )
+			{
+				m_pD3D9Ex->SetEnabled( true );
+				m_pD3D9Ex->ActivateItem( mat_disable_d3d9ex.GetBool() ? 0 : 1 );
+			}
+			else
+			{
+				m_pD3D9Ex->ActivateItem( 1 );
+				m_pD3D9Ex->SetEnabled( false );
+			}
+		}
 
 		switch (mat_forceaniso.GetInt())
 		{
@@ -968,7 +1051,7 @@ public:
 			}
 
 			// HDR changed?
-			if ( m_pHDR->IsEnabled() )
+			if ( m_pHDR && m_pHDR->IsVisible() && m_pHDR->IsEnabled() )
 			{
 				ConVarRef mat_hdr_level("mat_hdr_level");
 				Assert( mat_hdr_level.IsValid() );
@@ -985,6 +1068,8 @@ private:
 	vgui::ComboBox *m_pShadowDetail, *m_pHDR, *m_pWaterDetail, *m_pVSync, *m_pMulticore, *m_pShaderDetail;
 	vgui::ComboBox *m_pColorCorrection;
 	vgui::ComboBox *m_pMotionBlur;
+	vgui::ComboBox *m_pClassicEffects;
+	vgui::ComboBox *m_pD3D9Ex;
 	vgui::ComboBox *m_pDXLevel;
 
 	int m_nNumAAModes;
@@ -1030,6 +1115,20 @@ COptionsSubVideo::COptionsSubVideo(vgui::Panel *parent) : PropertyPage(parent, N
 	m_pGammaButton->SetCommand(new KeyValues("OpenGammaDialog"));
 	m_pMode = new ComboBox(this, "Resolution", 8, false);
 	m_pAspectRatio = new ComboBox( this, "AspectRatio", 6, false );
+	m_pHudAspectRatio = new ComboBox( this, "HudAspectRatio", 4, false );
+	m_pHudAspectRatio->AddItem( "#GameUI_HUDAspectRatio_FitDisplay", NULL );
+	m_pHudAspectRatio->AddItem( "#GameUI_HUDAspectRatio_4x3", NULL );
+	m_pHudAspectRatio->AddItem( "#GameUI_HUDAspectRatio_16x9", NULL );
+	m_pHudAspectRatio->AddItem( "#GameUI_HUDAspectRatio_16x10", NULL );
+
+	m_pHDR = new ComboBox( this, "HDR", 4, false );
+	m_pHDR->AddItem( "#GameUI_hdr_level0", NULL );
+	m_pHDR->AddItem( "#GameUI_hdr_level1", NULL );
+	if ( materials->SupportsHDRMode( HDR_TYPE_INTEGER ) )
+	{
+		m_pHDR->AddItem( "#GameUI_hdr_level2", NULL );
+	}
+
 	m_pVRMode = new ComboBox( this, "VRMode", 2, false );
 	m_pAdvanced = new Button( this, "AdvancedButton", "#GameUI_AdvancedEllipsis" );
 	m_pAdvanced->SetCommand(new KeyValues("OpenAdvanced"));
@@ -1130,6 +1229,21 @@ COptionsSubVideo::COptionsSubVideo(vgui::Panel *parent) : PropertyPage(parent, N
 
 	LoadControlSettings("Resource\\OptionsSubVideo.res");
 
+	// Hide any optional controls not positioned in the active OptionsSubVideo.res so they don't glitch at (0, 0)
+	Panel *pOptionalVideo[] = { m_pHDContent, m_pHudAspectRatio, m_pHDR, m_pVRMode };
+	for ( int i = 0; i < ARRAYSIZE( pOptionalVideo ); ++i )
+	{
+		if ( pOptionalVideo[i] )
+		{
+			int x = 0, y = 0;
+			pOptionalVideo[i]->GetPos( x, y );
+			if ( x == 0 && y == 0 )
+			{
+				pOptionalVideo[i]->SetVisible( false );
+			}
+		}
+	}
+
 	// Moved down here so we can set the Drop down's
 	// menu state after the default (disabled) value is loaded
 	PrepareResolutionList();
@@ -1140,9 +1254,14 @@ COptionsSubVideo::COptionsSubVideo(vgui::Panel *parent) : PropertyPage(parent, N
 		m_pBenchmark->SetVisible( false );
 	}
 
-	if ( ModInfo().HasHDContent() )
+	if ( ModInfo().HasHDContent() && m_pHDContent )
 	{
-		m_pHDContent->SetVisible( true );
+		int hx = 0, hy = 0;
+		m_pHDContent->GetPos( hx, hy );
+		if ( hx != 0 || hy != 0 )
+		{
+			m_pHDContent->SetVisible( true );
+		}
 	}
 	
 	// if VR mode isn't available, disable the dropdown
@@ -1421,6 +1540,22 @@ void COptionsSubVideo::OnResetData()
 	m_pVRMode->ActivateItem( bVREnabled ? 1 : 0 );
 	EnableOrDisableWindowedForVR();
 
+	if ( m_pHudAspectRatio && m_pHudAspectRatio->IsVisible() )
+	{
+		m_pHudAspectRatio->ActivateItem( clamp( cl_hud_aspect_ratio.GetInt(), 0, 3 ) );
+	}
+
+	if ( m_pHDR && m_pHDR->IsVisible() )
+	{
+		ConVarRef mat_dxlevel( "mat_dxlevel" );
+		ConVarRef mat_hdr_level( "mat_hdr_level" );
+		m_pHDR->SetEnabled( mat_dxlevel.IsValid() ? ( mat_dxlevel.GetInt() >= 80 ) : true );
+		if ( mat_hdr_level.IsValid() )
+		{
+			int nMaxItem = MAX( 0, m_pHDR->GetItemCount() - 1 );
+			m_pHDR->ActivateItem( clamp( mat_hdr_level.GetInt(), 0, nMaxItem ) );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1597,6 +1732,20 @@ void COptionsSubVideo::OnApplyChanges()
 		}
 	}
 
+	if ( m_pHudAspectRatio && m_pHudAspectRatio->IsVisible() )
+	{
+		cl_hud_aspect_ratio.SetValue( clamp( m_pHudAspectRatio->GetActiveItem(), 0, 3 ) );
+	}
+
+	if ( m_pHDR && m_pHDR->IsVisible() && m_pHDR->IsEnabled() )
+	{
+		ConVarRef mat_hdr_level( "mat_hdr_level" );
+		if ( mat_hdr_level.IsValid() )
+		{
+			mat_hdr_level.SetValue( m_pHDR->GetActiveItem() );
+		}
+	}
+
 	// apply changes
 	engine->ClientCmd_Unrestricted( "mat_savechanges\n" );
 
@@ -1647,6 +1796,10 @@ void COptionsSubVideo::OnTextChanged(Panel *pPanel, const char *pszText)
 	else if (pPanel == m_pWindowed)
 	{
 		PrepareResolutionList();
+		OnDataChanged();
+	}
+	else if ( pPanel == m_pHudAspectRatio || pPanel == m_pHDR )
+	{
 		OnDataChanged();
 	}
 	else if ( pPanel == m_pVRMode )

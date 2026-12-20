@@ -1789,7 +1789,7 @@ static ConVar mat_monitorgamma_tv_enabled( "mat_monitorgamma_tv_enabled", "1", F
 static ConVar mat_monitorgamma_tv_enabled( "mat_monitorgamma_tv_enabled", "0", FCVAR_ARCHIVE, "" );
 #endif
 
-static ConVar mat_antialias(		"mat_antialias", "0", FCVAR_ARCHIVE );
+static ConVar mat_antialias(		"mat_antialias", "4", FCVAR_ARCHIVE );
 static ConVar mat_aaquality(		"mat_aaquality", "0", FCVAR_ARCHIVE );
 static ConVar mat_diffuse(			"mat_diffuse", "1", FCVAR_CHEAT );
 //=============================================================================
@@ -1847,7 +1847,14 @@ void CMaterialSystem::ReadConfigFromConVars( MaterialSystem_Config_t *pConfig )
 	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_ENABLE_PARALLAX_MAPPING, mat_parallaxmap.GetBool() );
 	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_REDUCE_FILLRATE, mat_reducefillrate.GetBool() );
 	pConfig->m_nForceAnisotropicLevel = max( mat_forceaniso.GetInt(), 1 );
-	pConfig->dxSupportLevel = MAX( ABSOLUTE_MINIMUM_DXLEVEL, mat_dxlevel.GetInt() );
+	if ( mat_dxlevel.GetInt() > 0 )
+	{
+		pConfig->dxSupportLevel = MAX( ABSOLUTE_MINIMUM_DXLEVEL, mat_dxlevel.GetInt() );
+	}
+	else
+	{
+		pConfig->dxSupportLevel = MAX( ABSOLUTE_MINIMUM_DXLEVEL, pConfig->dxSupportLevel );
+	}
 	pConfig->skipMipLevels = mat_picmip.GetInt();
 	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_FORCE_HWSYNC, mat_forcehardwaresync.GetBool() );
 	pConfig->m_SlopeScaleDepthBias_Decal = mat_slopescaledepthbias_decal.GetFloat();
@@ -2079,7 +2086,15 @@ void CMaterialSystem::WriteConfigurationInfoToConVars( bool bOverwriteCommandLin
 
 				pConVar = new ConVar( pString, pDefaultString );
 			}
-			pConVar->SetValue( pKey->GetString() );
+			// Default first-launch auto-config to 4x MSAA if supported by the active device
+			if ( !Q_stricmp( pConfigName, "mat_antialias" ) && pKey->GetInt() == 0 && SupportsMSAAMode( 4 ) )
+			{
+				pConVar->SetValue( 4 );
+			}
+			else
+			{
+				pConVar->SetValue( pKey->GetString() );
+			}
 		}
 	}
 

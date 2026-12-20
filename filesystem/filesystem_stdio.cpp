@@ -201,6 +201,47 @@ private:
 	bool				m_bOverlapped;
 };
 
+#ifdef _WIN64
+class CMappedReadOnlyFile : public CStdFilesystemFile
+{
+public:
+	static bool CanOpen( const char *filename, const char *options );
+	static CMappedReadOnlyFile *FS_fopen( const char *filename, const char *options, int64 *size );
+
+	virtual ~CMappedReadOnlyFile() { FS_fclose(); }
+	virtual void FS_setbufsize( unsigned nBytes ) {}
+	virtual void FS_fclose();
+	virtual void FS_fseek( int64 pos, int seekType );
+	virtual long FS_ftell();
+	virtual int FS_feof();
+	virtual size_t FS_fread( void *dest, size_t destSize, size_t size );
+	virtual size_t FS_fwrite( const void *src, size_t size ) { return 0; }
+	virtual bool FS_setmode( FileMode_t mode ) { Error( "Can't set mode, open a second file in right mode\n" ); return false; }
+	virtual size_t FS_vfprintf( const char *fmt, va_list list ) { return 0; }
+	virtual int FS_ferror() { return 0; }
+	virtual int FS_fflush() { return 0; }
+	virtual char *FS_fgets( char *dest, int destSize );
+	virtual int FS_GetSectorSize() { return 4096; }
+
+private:
+	CMappedReadOnlyFile( HANDLE hFile, HANDLE hMapping, const unsigned char *pView, int64 fileSize )
+		: m_hFile( hFile ),
+		  m_hMapping( hMapping ),
+		  m_pView( pView ),
+		  m_ReadPos( 0 ),
+		  m_Size( fileSize )
+	{
+	}
+
+	HANDLE				m_hFile;
+	HANDLE				m_hMapping;
+	const unsigned char *m_pView;
+	int64				m_ReadPos;
+	int64				m_Size;
+	CThreadFastMutex	m_Mutex;
+};
+#endif
+
 #endif
 
 //-----------------------------------------------------------------------------
@@ -416,6 +457,17 @@ FILE *CFileSystem_Stdio::FS_fopen( const char *filenameT, const char *options, u
 	char filename[ MAX_PATH ];
 
 	CBaseFileSystem::FixUpPath ( filenameT, filename, sizeof( filename ) );
+
+#ifdef _WIN64
+	if ( CMappedReadOnlyFile::CanOpen( filename, options ) )
+	{
+		pFile = CMappedReadOnlyFile::FS_fopen( filename, options, size );
+		if ( pFile )
+		{
+			return (FILE *)pFile;
+		}
+	}
+#endif
 
 #ifdef _WIN32
 	if ( CWin32ReadOnlyFile::CanOpen( filename, options ) )
@@ -1320,6 +1372,164 @@ CWin32ReadOnlyFile *CWin32ReadOnlyFile::FS_fopen( const char *filename, const ch
 
 	return new CWin32ReadOnlyFile( hFileUnbuffered, hFileBuffered, ( sectorSize ) ? sectorSize : 1, fileSize, bOverlapped );
 }
+
+#ifdef _WIN64
+static ConVar fs_mmap_io( "fs_mmap_io", "1", FCVAR_ARCHIVE, "Use Win64 memory-mapped read-only I/O (CreateFileMapping/MapViewOfFile) for .bsp/.mdl/.vtf/.vpk files. Set 0 for stock stdio fallback." );
+static ConVar fs_mmap_max_mb( "fs_mmap_max_mb", "512", FCVAR_ARCHIVE, "Maximum file size in MB to memory-map via fs_mmap_io." );
+
+bool CMappedReadOnlyFile::CanOpen( const char *filename, const char *options )
+{
+	if ( !fs_mmap_io.GetBool() || !filename || !options )
+		return false;
+
+	// Only read-only opens (no write/append/read-write)
+	if ( options[0] != 'r' || strchr( options, '+' ) || strchr( options, 'w' ) || strchr( options, 'a' ) )
+		return false;
+
+	const char *pExt = V_GetFileExtension( filename );
+	if ( !pExt || !pExt[0] )
+		return false;
+
+	return ( !V_stricmp( pExt, "bsp" ) ||
+	         !V_stricmp( pExt, "mdl" ) ||
+	         !V_stricmp( pExt, "vtf" ) ||
+	         !V_stricmp( pExt, "vvd" ) ||
+	         !V_stricmp( pExt, "vtx" ) ||
+	         !V_stricmp( pExt, "vpk" ) );
+}
+
+CMappedReadOnlyFile *CMappedReadOnlyFile::FS_fopen( const char *filename, const char *options, int64 *size )
+{
+	HANDLE hFile = ::CreateFileA( filename, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, NULL );
+	if ( hFile == INVALID_HANDLE_VALUE )
+		return NULL;
+
+	LARGE_INTEGER liSize;
+	if ( !::GetFileSizeEx( hFile, &liSize ) || liSize.QuadPart <= 0 )
+	{
+		::CloseHandle( hFile );
+		return NULL;
+	}
+
+	const int64 nMaxBytes = (int64)fs_mmap_max_mb.GetInt() * 1024LL * 1024LL;
+	if ( nMaxBytes > 0 && liSize.QuadPart > nMaxBytes )
+	{
+		::CloseHandle( hFile );
+		return NULL;
+	}
+
+	HANDLE hMapping = ::CreateFileMappingA( hFile, NULL, PAGE_READONLY, 0, 0, NULL );
+	if ( !hMapping )
+	{
+		::CloseHandle( hFile );
+		return NULL;
+	}
+
+	const unsigned char *pView = (const unsigned char *)::MapViewOfFile( hMapping, FILE_MAP_READ, 0, 0, 0 );
+	if ( !pView )
+	{
+		::CloseHandle( hMapping );
+		::CloseHandle( hFile );
+		return NULL;
+	}
+
+	if ( size )
+	{
+		*size = liSize.QuadPart;
+	}
+
+	return new CMappedReadOnlyFile( hFile, hMapping, pView, liSize.QuadPart );
+}
+
+void CMappedReadOnlyFile::FS_fclose()
+{
+	if ( m_pView )
+	{
+		::UnmapViewOfFile( m_pView );
+		m_pView = NULL;
+	}
+	if ( m_hMapping )
+	{
+		::CloseHandle( m_hMapping );
+		m_hMapping = NULL;
+	}
+	if ( m_hFile != INVALID_HANDLE_VALUE )
+	{
+		::CloseHandle( m_hFile );
+		m_hFile = INVALID_HANDLE_VALUE;
+	}
+}
+
+void CMappedReadOnlyFile::FS_fseek( int64 pos, int seekType )
+{
+	AUTO_LOCK_FM( m_Mutex );
+	switch ( seekType )
+	{
+	case SEEK_SET:
+		m_ReadPos = pos;
+		break;
+	case SEEK_CUR:
+		m_ReadPos += pos;
+		break;
+	case SEEK_END:
+		m_ReadPos = ( pos > 0 ) ? ( m_Size - pos ) : ( m_Size + pos );
+		break;
+	}
+
+	if ( m_ReadPos < 0 )
+		m_ReadPos = 0;
+	else if ( m_ReadPos > m_Size )
+		m_ReadPos = m_Size;
+}
+
+long CMappedReadOnlyFile::FS_ftell()
+{
+	AUTO_LOCK_FM( m_Mutex );
+	return (long)m_ReadPos;
+}
+
+int CMappedReadOnlyFile::FS_feof()
+{
+	AUTO_LOCK_FM( m_Mutex );
+	return ( m_ReadPos >= m_Size ) ? 1 : 0;
+}
+
+size_t CMappedReadOnlyFile::FS_fread( void *dest, size_t destSize, size_t size )
+{
+	AUTO_LOCK_FM( m_Mutex );
+	if ( !dest || !m_pView || size == 0 || m_ReadPos >= m_Size )
+		return 0;
+
+	size_t nAvail = (size_t)( m_Size - m_ReadPos );
+	size_t nToCopy = size;
+	if ( destSize > 0 && nToCopy > destSize )
+		nToCopy = destSize;
+	if ( nToCopy > nAvail )
+		nToCopy = nAvail;
+
+	memcpy( dest, m_pView + m_ReadPos, nToCopy );
+	m_ReadPos += (int64)nToCopy;
+	return nToCopy;
+}
+
+char *CMappedReadOnlyFile::FS_fgets( char *dest, int destSize )
+{
+	AUTO_LOCK_FM( m_Mutex );
+	if ( !dest || destSize <= 0 || !m_pView || m_ReadPos >= m_Size )
+		return NULL;
+
+	int nWritten = 0;
+	while ( nWritten < destSize - 1 && m_ReadPos < m_Size )
+	{
+		char c = (char)m_pView[m_ReadPos++];
+		dest[nWritten++] = c;
+		if ( c == '\n' )
+			break;
+	}
+	dest[nWritten] = '\0';
+	return ( nWritten > 0 ) ? dest : NULL;
+}
+#endif
 
 //-----------------------------------------------------------------------------
 // Purpose: low-level filesystem wrapper

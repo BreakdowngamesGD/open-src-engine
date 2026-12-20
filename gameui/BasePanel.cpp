@@ -608,7 +608,26 @@ public:
 		}
 	}
 
-	void UpdateMenuItemState( bool isInGame, bool isMultiplayer, bool isInReplay, bool isVREnabled, bool isVRActive )
+	void SetMenuItemTextByCommand( const char *pszCommand, const char *pszText )
+	{
+		if ( !pszCommand || !pszText )
+			return;
+
+		for ( int i = 0; i < GetChildCount(); i++ )
+		{
+			MenuItem *menuItem = dynamic_cast<MenuItem *>( GetChild( i ) );
+			if ( !menuItem )
+				continue;
+
+			KeyValues *kv = menuItem->GetUserData();
+			if ( kv && !Q_stricmp( kv->GetString( "command", "" ), pszCommand ) )
+			{
+				menuItem->SetText( pszText );
+			}
+		}
+	}
+
+	void UpdateMenuItemState( bool isInGame, bool isMultiplayer, bool isInReplay, bool isVREnabled, bool isVRActive, const char *pszMenuCategory = NULL )
 	{
 		bool isSteam = IsPC() && ( CommandLine()->FindParm("-steam") != 0 );
 		bool bIsConsoleUI = GameUI().IsConsoleUI();
@@ -627,6 +646,14 @@ public:
 					continue;
 
 				if (!isInGame && kv->GetInt("OnlyInGame") )
+				{
+					shouldBeVisible = false;
+				}
+				if (isInGame && kv->GetInt("NotInGame") )
+				{
+					shouldBeVisible = false;
+				}
+				if ( !kv->GetString("label", "")[0] )
 				{
 					shouldBeVisible = false;
 				}
@@ -667,6 +694,16 @@ public:
 				if ( isInReplay && !kv->GetInt("OnlyInReplay") )
 				{
 					shouldBeVisible = false;
+				}
+
+				// Filter MenuCategory items on main menu (leaves stock mods without MenuCategory untouched)
+				if ( !isInGame && pszMenuCategory && pszMenuCategory[0] )
+				{
+					const char *pszItemCategory = kv->GetString( "MenuCategory", "" );
+					if ( pszItemCategory[0] && Q_stricmp( pszItemCategory, pszMenuCategory ) != 0 )
+					{
+						shouldBeVisible = false;
+					}
 				}
 
 				menuItem->SetVisible( shouldBeVisible );
@@ -811,6 +848,14 @@ CBasePanel::CBasePanel() : Panel(NULL, "BaseGameUIPanel")
 	m_iBackgroundImageID = -1;
 	m_iProductImageID = -1;
 	m_iLoadingImageID = -1;
+
+	Q_strncpy( m_szMenuCategory, "main", sizeof( m_szMenuCategory ) );
+	Q_strncpy( m_szSelectedGame, "hl2", sizeof( m_szSelectedGame ) );
+	m_bWasInGame = false;
+	m_bHubGameSelected = false;
+	m_nBgFadeWaitFrames = 0;
+	m_flBgFadeStartTime = -1.0f;
+	m_bBgFadeComplete = false;
 
 	if ( GameUI().IsConsoleUI() )
 	{
@@ -1081,6 +1126,48 @@ void CBasePanel::PaintBackground()
 	{
 		// not in the game or loading dialog active or exiting, draw the ui background
 		DrawBackgroundImage();
+
+		// Stage 3: Smooth crossfade from static backdrop to live 3D background map
+		// Wait 2 frames after IsInBackgroundLevel() becomes true, then fade 1.0 -> 0.0 over 0.5s
+		if ( GameUI().IsInBackgroundLevel() && !m_bLevelLoading && !g_hLoadingDialog.Get() && !m_ExitingFrameCount )
+		{
+			if ( !m_bBgFadeComplete )
+			{
+				if ( m_nBgFadeWaitFrames < 2 )
+				{
+					++m_nBgFadeWaitFrames;
+				}
+				else
+				{
+					float flNow = (float)Plat_FloatTime();
+					if ( m_flBgFadeStartTime < 0.0f )
+					{
+						m_flBgFadeStartTime = flNow;
+					}
+					float flElapsed = flNow - m_flBgFadeStartTime;
+					const float flFadeDuration = 0.5f;
+					if ( flElapsed >= flFadeDuration )
+					{
+						m_bBgFadeComplete = true;
+					}
+					else
+					{
+						float flAlpha = 1.0f - ( flElapsed / flFadeDuration );
+						int nAlpha = (int)( flAlpha * 255.0f );
+						int swide, stall;
+						surface()->GetScreenSize( swide, stall );
+						surface()->DrawSetColor( 0, 0, 0, nAlpha );
+						surface()->DrawFilledRect( 0, 0, swide, stall );
+					}
+				}
+			}
+		}
+		else if ( !GameUI().IsInBackgroundLevel() )
+		{
+			m_nBgFadeWaitFrames = 0;
+			m_flBgFadeStartTime = -1.0f;
+			m_bBgFadeComplete = false;
+		}
 	}
 	else if ( IsX360() )
 	{
@@ -1579,8 +1666,14 @@ void CBasePanel::UpdateGameMenus()
 	bool isVREnabled = materials->GetCurrentConfigForVideoCard().m_nVRModeAdapter == materials->GetCurrentAdapter();
 	bool isVRActive = UseVR();
 
+	if ( m_bWasInGame && !isInGame )
+	{
+		Q_strncpy( m_szMenuCategory, "main", sizeof( m_szMenuCategory ) );
+	}
+	m_bWasInGame = isInGame;
+
 	// iterate all the menu items
-	m_pGameMenu->UpdateMenuItemState( isInGame, isMulti, isInReplay, isVREnabled, isVRActive );
+	m_pGameMenu->UpdateMenuItemState( isInGame, isMulti, isInReplay, isVREnabled, isVRActive, m_szMenuCategory );
 
 	if ( m_hMainMenuOverridePanel )
 	{
@@ -2264,6 +2357,154 @@ void CBasePanel::RunMenuCommand(const char *command)
 	else if ( !Q_stricmp( command, "ReleaseModalWindow" ) )
 	{
 		vgui::surface()->RestrictPaintToSinglePanel(NULL);
+	}
+	else if ( !Q_strnicmp( command, "SwitchExpansion ", 16 ) )
+	{
+		const char *pszTarget = command + 16;
+		while ( *pszTarget == ' ' )
+			++pszTarget;
+
+		if ( !Q_stricmp( pszTarget, "hl2" ) || !Q_stricmp( pszTarget, "episodic" ) || !Q_stricmp( pszTarget, "ep2" ) || !Q_stricmp( pszTarget, "lostcoast" ) )
+		{
+			if ( Q_stricmp( m_szSelectedGame, pszTarget ) != 0 && m_hNewGameDialog.Get() )
+			{
+				m_hNewGameDialog->MarkForDeletion();
+				m_hNewGameDialog = NULL;
+			}
+
+			Q_strncpy( m_szSelectedGame, pszTarget, sizeof( m_szSelectedGame ) );
+			Q_strncpy( m_szMenuCategory, pszTarget, sizeof( m_szMenuCategory ) );
+			m_bHubGameSelected = true;
+
+			char szCmd[128];
+			Q_snprintf( szCmd, sizeof( szCmd ), "hl2_select_game %s\n", pszTarget );
+			engine->ClientCmd_Unrestricted( szCmd );
+		}
+
+		UpdateGameMenus();
+	}
+	else if ( !Q_strnicmp( command, "SwitchCategory ", 15 ) )
+	{
+		const char *pszCat = command + 15;
+		while ( *pszCat == ' ' )
+			++pszCat;
+
+		if ( pszCat[0] )
+		{
+			Q_strncpy( m_szMenuCategory, pszCat, sizeof( m_szMenuCategory ) );
+			Msg( "[MenuHub] Switched menu category to '%s'.\n", m_szMenuCategory );
+		}
+		UpdateGameMenus();
+	}
+	else if ( !Q_strnicmp( command, "OpenNewGameDialog ", 18 ) )
+	{
+		const char *pszTarget = command + 18;
+		while ( *pszTarget == ' ' )
+			++pszTarget;
+
+		if ( pszTarget[0] )
+		{
+			if ( Q_stricmp( m_szSelectedGame, pszTarget ) != 0 && m_hNewGameDialog.Get() )
+			{
+				m_hNewGameDialog->MarkForDeletion();
+				m_hNewGameDialog = NULL;
+			}
+			Q_strncpy( m_szSelectedGame, pszTarget, sizeof( m_szSelectedGame ) );
+			m_bHubGameSelected = true;
+		}
+
+		Msg( "[MenuHub] OpenNewGameDialog for '%s'.\n", m_szSelectedGame );
+		if ( !Q_stricmp( m_szSelectedGame, "lostcoast" ) )
+		{
+			engine->ClientCmd_Unrestricted( "hl2_launch_game lostcoast\n" );
+		}
+		else
+		{
+			OnOpenNewGameDialog();
+		}
+	}
+	else if ( !Q_strnicmp( command, "OpenLoadGameDialog ", 19 ) )
+	{
+		OnOpenLoadGameDialog();
+	}
+	else if ( !Q_strnicmp( command, "OpenAchievementsDialog ", 23 ) )
+	{
+		OnOpenAchievementsDialog();
+	}
+	else if ( !Q_stricmp( command, "OpenMainMenuDialog" ) || !Q_stricmp( command, "ReturnToMainMenu" ) )
+	{
+		Q_strncpy( m_szMenuCategory, "main", sizeof( m_szMenuCategory ) );
+		Msg( "[MenuHub] Returning to main menu (disconnect)...\n" );
+		engine->ClientCmd_Unrestricted( "disconnect\n" );
+		UpdateGameMenus();
+	}
+	else if ( !Q_stricmp( command, "openworkshopdialog" ) )
+	{
+		Msg( "[MenuHub] Steam Workshop dialog is not available in this build.\n" );
+	}
+	else if ( !Q_strnicmp( command, "SwitchGameMenu ", 15 ) )
+	{
+		const char *pszTarget = command + 15;
+		while ( *pszTarget == ' ' )
+			++pszTarget;
+
+		if ( !Q_stricmp( pszTarget, "main" ) )
+		{
+			Q_strncpy( m_szMenuCategory, "main", sizeof( m_szMenuCategory ) );
+			Msg( "[MenuHub] Returned to 4-game hub.\n" );
+		}
+		else if ( !Q_stricmp( pszTarget, "hl2" ) || !Q_stricmp( pszTarget, "episodic" ) || !Q_stricmp( pszTarget, "ep2" ) || !Q_stricmp( pszTarget, "lostcoast" ) )
+		{
+			if ( Q_stricmp( m_szSelectedGame, pszTarget ) != 0 && m_hNewGameDialog.Get() )
+			{
+				m_hNewGameDialog->MarkForDeletion();
+				m_hNewGameDialog = NULL;
+			}
+
+			Q_strncpy( m_szSelectedGame, pszTarget, sizeof( m_szSelectedGame ) );
+			Q_strncpy( m_szMenuCategory, "game", sizeof( m_szMenuCategory ) );
+			m_bHubGameSelected = true;
+
+			const char *pszNewGameLabel = "HALF-LIFE 2 - NEW GAME";
+			if ( !Q_stricmp( pszTarget, "episodic" ) )
+				pszNewGameLabel = "EPISODE ONE - NEW GAME";
+			else if ( !Q_stricmp( pszTarget, "ep2" ) )
+				pszNewGameLabel = "EPISODE TWO - NEW GAME";
+			else if ( !Q_stricmp( pszTarget, "lostcoast" ) )
+				pszNewGameLabel = "LOST COAST - NEW GAME";
+
+			if ( m_pGameMenu )
+			{
+				m_pGameMenu->SetMenuItemTextByCommand( "StartSelectedGame", pszNewGameLabel );
+			}
+
+			char szCmd[128];
+			Q_snprintf( szCmd, sizeof( szCmd ), "hl2_select_game %s\n", pszTarget );
+			engine->ClientCmd_Unrestricted( szCmd );
+		}
+
+		UpdateGameMenus();
+	}
+	else if ( !Q_stricmp( command, "StartSelectedGame" ) )
+	{
+		Msg( "[MenuHub] New Game clicked for '%s'.\n", m_szSelectedGame );
+		if ( !Q_stricmp( m_szSelectedGame, "hl2" ) || !Q_stricmp( m_szSelectedGame, "episodic" ) || !Q_stricmp( m_szSelectedGame, "ep2" ) )
+		{
+			OnOpenNewGameDialog();
+		}
+		else
+		{
+			char szCmd[128];
+			Q_snprintf( szCmd, sizeof( szCmd ), "hl2_launch_game %s\n", m_szSelectedGame );
+			engine->ClientCmd_Unrestricted( szCmd );
+		}
+	}
+	else if ( !Q_stricmp( command, "ReturnToMainMenu" ) )
+	{
+		Q_strncpy( m_szMenuCategory, "main", sizeof( m_szMenuCategory ) );
+		Msg( "[MenuHub] Returning to main menu (disconnect)...\n" );
+		engine->ClientCmd_Unrestricted( "disconnect\n" );
+		UpdateGameMenus();
 	}
 	else if ( Q_stristr( command, "engine " ) )
 	{

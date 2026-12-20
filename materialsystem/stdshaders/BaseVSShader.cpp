@@ -13,6 +13,18 @@
 #include "cpp_shader_constant_register_map.h"
 #include "convar.h"
 
+ConVar r_fog_radial( "r_fog_radial", "1", FCVAR_ARCHIVE, "Use radial Euclidean distance fog on supported shaders" );
+
+int GetRadialPixelFogCombo( IShaderDynamicAPI *pShaderAPI )
+{
+	int nFog = pShaderAPI->GetPixelFogCombo();
+	if ( nFog == 0 && r_fog_radial.GetBool() )
+	{
+		return 2; // PIXEL_FOG_TYPE_RADIAL
+	}
+	return nFog;
+}
+
 #ifndef GAME_SHADER_DLL
 #ifdef HDR
 #include "vertexlit_and_unlit_generic_hdr_ps20.inc"

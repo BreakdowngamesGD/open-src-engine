@@ -90,6 +90,27 @@ static char *GetBaseDir( const char *pszBuffer )
 
 int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow )
 {
+	// Opt into Per-Monitor V2 DPI awareness so Windows does not bitmap-scale the window
+	// and fight VGUI's own resolution scaling on 1440p / high-DPI displays.
+	{
+		HMODULE hUser32 = GetModuleHandleA( "user32.dll" );
+		if ( hUser32 )
+		{
+			typedef BOOL (WINAPI *SetProcessDpiAwarenessContextFn)( HANDLE );
+			SetProcessDpiAwarenessContextFn pfnSetContext =
+				(SetProcessDpiAwarenessContextFn)GetProcAddress( hUser32, "SetProcessDpiAwarenessContext" );
+			// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 == ((DPI_AWARENESS_CONTEXT)-4)
+			if ( !pfnSetContext || !pfnSetContext( (HANDLE)(INT_PTR)-4 ) )
+			{
+				typedef BOOL (WINAPI *SetProcessDPIAwareFn)( void );
+				SetProcessDPIAwareFn pfnSetLegacy =
+					(SetProcessDPIAwareFn)GetProcAddress( hUser32, "SetProcessDPIAware" );
+				if ( pfnSetLegacy )
+					pfnSetLegacy();
+			}
+		}
+	}
+
 	// Must add 'bin' to the path....
 	char* pPath = getenv("PATH");
 

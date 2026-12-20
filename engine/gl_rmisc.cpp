@@ -251,10 +251,18 @@ void R_LevelInit( void )
 	// We've fully loaded the new level, unload any models that we don't care about any more
 	modelloader->UnloadUnreferencedModels();
 
+	static bool s_bForcedFullbright = false;
 	if ( host_state.worldmodel->brush.pShared->numworldlights == 0 )
 	{
 		ConDMsg( "Level unlit, setting 'mat_fullbright 1'\n" );
 		mat_fullbright.SetValue( 1 );
+		s_bForcedFullbright = true;
+	}
+	else if ( s_bForcedFullbright && host_state.worldbrush && host_state.worldbrush->lightdata )
+	{
+		// Restore lighting when transitioning from an unlit level/background to a lit level
+		mat_fullbright.SetValue( 0 );
+		s_bForcedFullbright = false;
 	}
 
 	UpdateMaterialSystemConfig();

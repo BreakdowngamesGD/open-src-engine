@@ -19,6 +19,7 @@
 #include "tier1/convar.h"
 #include <stdio.h>
 #include <vgui_controls/TextEntry.h>
+#include <vgui_controls/ComboBox.h>
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
 
@@ -94,7 +95,41 @@ COptionsSubMouse::COptionsSubMouse(vgui::Panel *parent) : PropertyPage(parent, N
 		0.5f, 7.0f, "joy_pitchsensitivity", true );
 	m_pJoyPitchSensitivityPreLabel = new Label(this, "JoystickPitchSensitivityPreLabel", "#GameUI_JoystickLookSpeedPitch" );
 
+	m_pAutoaim = new ComboBox( this, "Autoaim", 3, false );
+	m_pAutoaim->AddItem( "#GameUI_SettingOff", NULL );
+	m_pAutoaim->AddItem( "#GameUI_SettingBasic", NULL );
+	m_pAutoaim->AddItem( "#GameUI_SettingEnhanced", NULL );
+	m_pAutoaim->AddActionSignalTarget( this );
+
+	m_pAutoaimScale = new CCvarSlider( this, "AutoaimScale", "#GameUI_AimAssistScale",
+		0.0f, 2.0f, "sk_autoaim_scale1", true );
+
 	LoadControlSettings("Resource\\OptionsSubMouse.res");
+
+	// Hide any control not positioned by the active OptionsSubMouse.res so it cannot glitch at (0, 0)
+	Panel *pOptionalControls[] = {
+		m_pJoystickCheckBox,
+		m_pJoystickSouthpawCheckBox,
+		m_pReverseJoystickCheckBox,
+		m_pJoyYawSensitivitySlider,
+		m_pJoyYawSensitivityPreLabel,
+		m_pJoyPitchSensitivitySlider,
+		m_pJoyPitchSensitivityPreLabel,
+		m_pAutoaim,
+		m_pAutoaimScale,
+	};
+	for ( int i = 0; i < ARRAYSIZE( pOptionalControls ); ++i )
+	{
+		if ( pOptionalControls[i] )
+		{
+			int x = 0, y = 0;
+			pOptionalControls[i]->GetPos( x, y );
+			if ( x == 0 && y == 0 )
+			{
+				pOptionalControls[i]->SetVisible( false );
+			}
+		}
+	}
 
 	UpdateSensitivityLabel();
 	UpdateAccelerationLabel();
@@ -129,6 +164,33 @@ void COptionsSubMouse::OnResetData()
 	ConVarRef m_customacel("m_customaccel");
 	if ( m_customacel.IsValid() )
 		m_pMouseAccelerationCheckBox->SetSelected( m_customacel.GetBool() );
+
+	if ( m_pAutoaim && m_pAutoaim->IsVisible() )
+	{
+		ConVarRef sk_autoaim_mode( "sk_autoaim_mode" );
+		ConVarRef sv_aim_assist_kb( "sv_aim_assist_kb" );
+		ConVarRef sv_aim_assist_vehicle( "sv_aim_assist_vehicle" );
+
+		int nMode = 0;
+		if ( sv_aim_assist_kb.IsValid() && sv_aim_assist_vehicle.IsValid() )
+		{
+			if ( sv_aim_assist_kb.GetBool() )
+				nMode = sv_aim_assist_vehicle.GetBool() ? 2 : 1;
+			else
+				nMode = 0;
+		}
+		else if ( sk_autoaim_mode.IsValid() )
+		{
+			nMode = clamp( sk_autoaim_mode.GetInt(), 0, 2 );
+		}
+		m_pAutoaim->ActivateItem( nMode );
+
+		if ( m_pAutoaimScale )
+		{
+			m_pAutoaimScale->Reset();
+			m_pAutoaimScale->SetEnabled( nMode > 0 );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -153,6 +215,30 @@ void COptionsSubMouse::OnApplyChanges()
 	ConVarRef m_customacel("m_customaccel");
 	if ( m_customacel.IsValid() )
 		m_customacel.SetValue(m_pMouseAccelerationCheckBox->IsSelected() ? 3 : 0);
+
+	if ( m_pAutoaim && m_pAutoaim->IsVisible() )
+	{
+		int nMode = clamp( m_pAutoaim->GetActiveItem(), 0, 2 );
+		ConVarRef sk_autoaim_mode( "sk_autoaim_mode" );
+		ConVarRef sv_aim_assist_kb( "sv_aim_assist_kb" );
+		ConVarRef sv_aim_assist_vehicle( "sv_aim_assist_vehicle" );
+
+		if ( sk_autoaim_mode.IsValid() )
+			sk_autoaim_mode.SetValue( nMode );
+		if ( sv_aim_assist_kb.IsValid() )
+			sv_aim_assist_kb.SetValue( nMode > 0 ? 1 : 0 );
+		if ( sv_aim_assist_vehicle.IsValid() )
+			sv_aim_assist_vehicle.SetValue( nMode >= 2 ? 1 : 0 );
+
+		if ( m_pAutoaimScale )
+		{
+			m_pAutoaimScale->ApplyChanges();
+			ConVarRef sk_autoaim_scale1( "sk_autoaim_scale1" );
+			ConVarRef sk_autoaim_scale2( "sk_autoaim_scale2" );
+			if ( sk_autoaim_scale1.IsValid() && sk_autoaim_scale2.IsValid() )
+				sk_autoaim_scale2.SetValue( sk_autoaim_scale1.GetFloat() );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -211,6 +297,14 @@ void COptionsSubMouse::OnTextChanged(Panel *panel)
         }
 		return;
     }
+
+	if ( panel == m_pAutoaim )
+	{
+		if ( m_pAutoaimScale )
+			m_pAutoaimScale->SetEnabled( m_pAutoaim->GetActiveItem() > 0 );
+		PostActionSignal(new KeyValues("ApplyButtonEnable"));
+		return;
+	}
 
 	if ( panel == m_pMouseAccelExponentLabel )
 	{

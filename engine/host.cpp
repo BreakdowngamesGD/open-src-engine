@@ -55,6 +55,7 @@
 #include "console.h"
 #include "view.h"
 #include "host.h"
+#include "async_preload.h"
 #include "decal.h"
 #include "gl_matsysiface.h"
 #include "gl_shader.h"
@@ -3618,12 +3619,14 @@ void Host_RunFrame( float time )
 
 	if ( !host_profile.GetBool() )
 	{
+		g_AsyncPreload.RunMainThreadCommits();
 		_Host_RunFrame( time );
 		return;
 	}
 
 	double	time1 = Sys_FloatTime();
 
+	g_AsyncPreload.RunMainThreadCommits();
 	_Host_RunFrame( time );
 
 	double	time2 = Sys_FloatTime();
@@ -4078,6 +4081,7 @@ void Host_Init( bool bDedicated )
 {
 	realtime = 0;
 	host_idealtime = 0;
+	g_AsyncPreload.Init();
 
 #if defined(_WIN32)
 	if ( CommandLine()->FindParm( "-pme" ) )
@@ -4873,6 +4877,8 @@ void Host_Shutdown(void)
 		return;
 	}
 	shutting_down = true;
+
+	g_AsyncPreload.Shutdown();
 
 	phonehome->Message( IPhoneHome::PHONE_MSG_ENGINEEND, NULL );
 	phonehome->Shutdown();

@@ -115,9 +115,9 @@ int CMatLightmaps::GetMaxLightmapPageWidth() const
 	// If we're using dynamic textures though, we want bigger that's for sure.
 	// The tradeoff here is how much memory we waste if we don't fill the lightmap
 
-	// We need to go to 512x256 textures because that's the only way bumped
-	// lighting on displacements can work given the 128x128 allowance..
-	int nWidth = 512;
+	// HL2 20th Anniversary bicubic lightmap filtering in lightmappedgeneric_ps20b
+	// hardcodes 1024x512 lightmap pages (1/1024, 1/512).
+	int nWidth = 1024;
 	if ( nWidth > HardwareConfig()->MaxTextureWidth() )
 		nWidth = HardwareConfig()->MaxTextureWidth();
 
@@ -129,7 +129,7 @@ int CMatLightmaps::GetMaxLightmapPageWidth() const
 //-----------------------------------------------------------------------------
 int CMatLightmaps::GetMaxLightmapPageHeight() const
 {
-	int nHeight = 256;
+	int nHeight = 512;
 
 	if ( nHeight > HardwareConfig()->MaxTextureHeight() )
 		nHeight = HardwareConfig()->MaxTextureHeight();
@@ -342,11 +342,19 @@ int CMatLightmaps::AllocateLightmap( int width, int height,
 		GetCurrentMaterialInternal()->SetMaxLightmapPageID( GetNumLightmapPages() );
 	}
 
+	// Reserve a 2-texel gutter on all 4 sides so 4-tap bilinear-trick bicubic
+	// lightmap filtering (+/-1.5 texel radius, whose outer bilinear tap touches
+	// offset - 2 and offset + size + 1) never samples neighboring atlas islands.
+	const int kGutter = 2;
+	bool bPadGutter = ( width + kGutter * 2 <= GetMaxLightmapPageWidth() && height + kGutter * 2 <= GetMaxLightmapPageHeight() );
+	int allocWidth = bPadGutter ? ( width + kGutter * 2 ) : width;
+	int allocHeight = bPadGutter ? ( height + kGutter * 2 ) : height;
+
 	// Try to add it to any of the current images...
 	bool bAdded = false;
 	for ( i = 0; i < nPackCount; ++i )
 	{
-		bAdded = m_ImagePackers[i].AddBlock( width, height, &offsetIntoLightmapPage[0], &offsetIntoLightmapPage[1] );
+		bAdded = m_ImagePackers[i].AddBlock( allocWidth, allocHeight, &offsetIntoLightmapPage[0], &offsetIntoLightmapPage[1] );
 		if ( bAdded )
 			break;
 	}
@@ -357,14 +365,20 @@ int CMatLightmaps::AllocateLightmap( int width, int height,
 		i = m_ImagePackers.AddToTail();
 		m_ImagePackers[i].Reset( m_numSortIDs, GetMaxLightmapPageWidth(), GetMaxLightmapPageHeight() );
 		++m_NumLightmapPages;
-		if ( !m_ImagePackers[i].AddBlock( width, height, &offsetIntoLightmapPage[0], &offsetIntoLightmapPage[1] ) )
+		if ( !m_ImagePackers[i].AddBlock( allocWidth, allocHeight, &offsetIntoLightmapPage[0], &offsetIntoLightmapPage[1] ) )
 		{
 			Error( "MaterialSystem_Interface_t::AllocateLightmap: lightmap (%dx%d) too big to fit in page (%dx%d)\n", 
-				width, height, GetMaxLightmapPageWidth(), GetMaxLightmapPageHeight() );
+				allocWidth, allocHeight, GetMaxLightmapPageWidth(), GetMaxLightmapPageHeight() );
 		}
 
 		// Add this lightmap to the material...
 		GetCurrentMaterialInternal()->SetMaxLightmapPageID( GetNumLightmapPages() );
+	}
+
+	if ( bPadGutter )
+	{
+		offsetIntoLightmapPage[0] += kGutter;
+		offsetIntoLightmapPage[1] += kGutter;
 	}
 
 	return m_ImagePackers[i].GetSortId();
@@ -408,10 +422,11 @@ void CMatLightmaps::EndLightmapAllocation()
 	m_LightmapPageTextureHandles.EnsureCapacity( GetNumLightmapPages() );
 	for ( i = 0; i < GetNumLightmapPages(); i++ )
 	{
-		// Compute lightmap dimensions
-		bool lastStaticLightmap = ( i == (m_firstDynamicLightmap-1));
-		m_pLightmapPages[i].m_Width = (unsigned short)(lastStaticLightmap ? lastLightmapPageWidth : GetMaxLightmapPageWidth());
-		m_pLightmapPages[i].m_Height = (unsigned short)(lastStaticLightmap ? lastLightmapPageHeight : GetMaxLightmapPageHeight());
+		// Keep all static lightmap pages at full 1024x512 so bicubic lightmap
+		// filtering (which hardcodes 1024x512 in lightmappedgeneric_ps20b.vcs)
+		// has exact texel-size math on every page, including the last one.
+		m_pLightmapPages[i].m_Width = (unsigned short)GetMaxLightmapPageWidth();
+		m_pLightmapPages[i].m_Height = (unsigned short)GetMaxLightmapPageHeight();
 		m_pLightmapPages[i].m_Flags = 0;
 
 		AllocateLightmapTexture( i );
@@ -485,6 +500,8 @@ void CMatLightmaps::AllocateLightmapTexture( int lightmap )
 			g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[lightmap] );
 			g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
 			g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
+			g_pShaderAPI->TexWrap( SHADER_TEXCOORD_S, SHADER_TEXWRAPMODE_CLAMP );
+			g_pShaderAPI->TexWrap( SHADER_TEXCOORD_T, SHADER_TEXWRAPMODE_CLAMP );
 
 			if ( !bUseDynamicTextures )
 			{
@@ -1988,6 +2005,14 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 		pfmOut = m_pLightmapDataPtrArray[lightmapPageID];
 	}
 
+	const int kGutter = 2;
+	const int totalW = lightmapSize[0] * uSize;
+	const int totalH = lightmapSize[1];
+	const bool bHasGutter = ( !bDynamic &&
+		offsetIntoLightmapPage[0] >= kGutter && offsetIntoLightmapPage[1] >= kGutter &&
+		offsetIntoLightmapPage[0] + totalW + kGutter <= m_pLightmapPages[lightmapPageID].m_Width &&
+		offsetIntoLightmapPage[1] + totalH + kGutter <= m_pLightmapPages[lightmapPageID].m_Height );
+
 	// NOTE: Change how the lock is taking place if you ever change how bumped
 	// lightmaps are put into the page. Right now, we assume that they're all
 	// added to the right of the original lightmap.
@@ -2000,8 +2025,11 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 		{
 			VPROF_INCREMENT_COUNTER( "lightmap subrect texlock", 1 );
 			g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[lightmapPageID] );
-			if (!g_pShaderAPI->TexLock( 0, 0, offsetIntoLightmapPage[0], offsetIntoLightmapPage[1],
-				lightmapSize[0] * uSize, lightmapSize[1], m_LightmapPixelWriter ))
+			int lockX = bHasGutter ? ( offsetIntoLightmapPage[0] - kGutter ) : offsetIntoLightmapPage[0];
+			int lockY = bHasGutter ? ( offsetIntoLightmapPage[1] - kGutter ) : offsetIntoLightmapPage[1];
+			int lockW = bHasGutter ? ( totalW + kGutter * 2 ) : totalW;
+			int lockH = bHasGutter ? ( totalH + kGutter * 2 ) : totalH;
+			if (!g_pShaderAPI->TexLock( 0, 0, lockX, lockY, lockW, lockH, m_LightmapPixelWriter ))
 			{
 				return;
 			}
@@ -2016,7 +2044,7 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 		}
 	}
 
-	int subRectOffset[2] = {0,0};
+	int subRectOffset[2] = { bHasGutter ? kGutter : 0, bHasGutter ? kGutter : 0 };
 
 	{
 		// account for the part spent in math:
@@ -2058,6 +2086,50 @@ void CMatLightmaps::UpdateLightmap( int lightmapPageID, int lightmapSize[2],
 			default:
 				Assert( 0 );
 				break;
+			}
+		}
+		if ( bHasGutter && totalW > 0 && totalH > 0 )
+		{
+			const int baseX = bLockSubRect ? subRectOffset[0] : offsetIntoLightmapPage[0];
+			const int baseY = bLockSubRect ? subRectOffset[1] : offsetIntoLightmapPage[1];
+			const int pxSize = m_LightmapPixelWriter.GetPixelSize();
+			const int rowBytes = totalW * pxSize;
+
+			// Extrude top and bottom 2-texel borders from this island's edge rows
+			m_LightmapPixelWriter.Seek( baseX, baseY );
+			const unsigned char *pTopSrc = m_LightmapPixelWriter.GetCurrentPixel();
+			for ( int g = 1; g <= kGutter; ++g )
+			{
+				m_LightmapPixelWriter.Seek( baseX, baseY - g );
+				memcpy( m_LightmapPixelWriter.GetCurrentPixel(), pTopSrc, rowBytes );
+			}
+
+			m_LightmapPixelWriter.Seek( baseX, baseY + totalH - 1 );
+			const unsigned char *pBotSrc = m_LightmapPixelWriter.GetCurrentPixel();
+			for ( int g = 1; g <= kGutter; ++g )
+			{
+				m_LightmapPixelWriter.Seek( baseX, baseY + totalH - 1 + g );
+				memcpy( m_LightmapPixelWriter.GetCurrentPixel(), pBotSrc, rowBytes );
+			}
+
+			// Extrude left and right 2-texel borders (including all 4 corner blocks)
+			for ( int y = baseY - kGutter; y <= baseY + totalH - 1 + kGutter; ++y )
+			{
+				m_LightmapPixelWriter.Seek( baseX, y );
+				const unsigned char *pLeftSrc = m_LightmapPixelWriter.GetCurrentPixel();
+				for ( int g = 1; g <= kGutter; ++g )
+				{
+					m_LightmapPixelWriter.Seek( baseX - g, y );
+					memcpy( m_LightmapPixelWriter.GetCurrentPixel(), pLeftSrc, pxSize );
+				}
+
+				m_LightmapPixelWriter.Seek( baseX + totalW - 1, y );
+				const unsigned char *pRightSrc = m_LightmapPixelWriter.GetCurrentPixel();
+				for ( int g = 1; g <= kGutter; ++g )
+				{
+					m_LightmapPixelWriter.Seek( baseX + totalW - 1 + g, y );
+					memcpy( m_LightmapPixelWriter.GetCurrentPixel(), pRightSrc, pxSize );
+				}
 			}
 		}
 	}

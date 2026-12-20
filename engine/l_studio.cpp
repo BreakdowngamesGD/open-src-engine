@@ -83,6 +83,7 @@ ConVar r_drawmodelstatsoverlaydistance( "r_drawmodelstatsoverlaydistance", "500"
 ConVar r_drawmodellightorigin( "r_DrawModelLightOrigin", "0", FCVAR_CHEAT );
 extern ConVar r_worldlights;
 ConVar r_lod( "r_lod", "-1", 0, "", r_lod_f );
+ConVar r_lod_lock_high( "r_lod_lock_high", "1", FCVAR_ARCHIVE, "Lock models to LOD0 when Model Detail is set to High (r_rootlod 0)" );
 static ConVar r_entity( "r_entity", "-1", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY );
 static ConVar r_lightaverage( "r_lightaverage", "1", 0, "Activates/deactivate light averaging" );
 static ConVar r_lightinterp( "r_lightinterp", "5", FCVAR_CHEAT, "Controls the speed of light interpolation, 0 turns off interpolation" );
@@ -2308,6 +2309,10 @@ int CModelRender::DrawModel(
 int	CModelRender::ComputeLOD( const ModelRenderInfo_t &info, studiohwdata_t *pStudioHWData )
 {
 	int lod = r_lod.GetInt();
+	if ( lod == -1 && r_lod_lock_high.GetBool() && r_rootlod.GetInt() == 0 )
+	{
+		lod = 0;
+	}
 	// FIXME!!!  This calc should be in studiorender, not here!!!!!  But since the bone setup
 	// is done here, and we need the bone mask, we'll do it here for now.
 	if ( lod == -1 )
@@ -2806,7 +2811,7 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 #ifndef SWDS
 	MDLCACHE_CRITICAL_SECTION_( g_pMDLCache );
 	CMatRenderContextPtr pRenderContext( materials );
-	const int MAX_OBJECTS = 1024;
+	const int MAX_OBJECTS = 4096;
 	CUtlSortVector<robject_t, CRobjectLess> objectList(0, MAX_OBJECTS);
 	CUtlVector<rmodel_t> modelList(0,256);
 	CUtlVector<short> lightObjects(0,256);
@@ -2819,6 +2824,10 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 	if ( r_staticprop_lod.GetInt() >= 0 )
 	{
 		forcedLodSetting = r_staticprop_lod.GetInt();
+	}
+	else if ( forcedLodSetting == -1 && r_lod_lock_high.GetBool() && r_rootlod.GetInt() == 0 )
+	{
+		forcedLodSetting = 0;
 	}
 
 	// build list of objects and unique models

@@ -20,6 +20,7 @@
 #include "cdll_engine_int.h"
 #include "debugoverlay.h"
 #include "filesystem_engine.h"
+#include "async_preload.h"
 #include "icliententity.h"
 #include "dt_recv_eng.h"
 #include "vgui_baseui_interface.h"
@@ -2499,9 +2500,21 @@ void CL_CheckToDisplayStartupMenus( const CCommand &args )
 		char szBackgroundName[_MAX_PATH];
 		CL_GetBackgroundLevelName( szBackgroundName, sizeof(szBackgroundName), true );
 
-		char cmd[_MAX_PATH];
-		Q_snprintf( cmd, sizeof(cmd), "map_background %s\n", szBackgroundName );
-		Cbuf_AddText( cmd );
+		if ( g_AsyncPreload.IsThrottledBootEnabled() )
+		{
+			g_AsyncPreload.StartThrottledBoot( szBackgroundName );
+		}
+		else
+		{
+			char cmd[_MAX_PATH];
+			Q_snprintf( cmd, sizeof(cmd), "map_background %s\n", szBackgroundName );
+			Cbuf_AddText( cmd );
+		}
+	}
+	else if ( g_AsyncPreload.IsThrottledBootEnabled() )
+	{
+		// Still run Stage 1 subsystem warmup asynchronously even if no background map is configured
+		g_AsyncPreload.StartThrottledBoot( NULL );
 	}
 }
 

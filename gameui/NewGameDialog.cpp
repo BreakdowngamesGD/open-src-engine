@@ -44,7 +44,90 @@ static float	g_ScrollSpeedFast;
 struct chapter_t
 {
 	char filename[32];
+	char launchCmd[256];
 };
+
+static void FindSteamHL2RootForChapters( char *pszOut, int nOutSize )
+{
+	Q_strncpy( pszOut, "D:\\Program Files (x86)\\Steam\\steamapps\\common\\Half-Life 2", nOutSize );
+	if ( !g_pFullFileSystem )
+		return;
+
+	char szSearchPaths[4096];
+	if ( g_pFullFileSystem->GetSearchPath( "GAME", false, szSearchPaths, sizeof( szSearchPaths ) ) <= 0 )
+		return;
+
+	const char *pCur = szSearchPaths;
+	while ( pCur && *pCur )
+	{
+		const char *pSep = strchr( pCur, ';' );
+		char szEntry[MAX_PATH];
+		int nLen = pSep ? (int)( pSep - pCur ) : (int)strlen( pCur );
+		if ( nLen > 0 && nLen < (int)sizeof( szEntry ) )
+		{
+			memcpy( szEntry, pCur, nLen );
+			szEntry[nLen] = '\0';
+			const char *pMarker = Q_stristr( szEntry, "\\hl2_complete" );
+			if ( !pMarker )
+				pMarker = Q_stristr( szEntry, "/hl2_complete" );
+			if ( pMarker )
+			{
+				int nRootLen = (int)( pMarker - szEntry );
+				if ( nRootLen > 0 && nRootLen < nOutSize )
+				{
+					memcpy( pszOut, szEntry, nRootLen );
+					pszOut[nRootLen] = '\0';
+					return;
+				}
+			}
+		}
+		pCur = pSep ? ( pSep + 1 ) : NULL;
+	}
+}
+
+static void ParseChapterLaunchCommand( FileHandle_t f, char *pszOut, int nOutSize )
+{
+	pszOut[0] = '\0';
+	if ( !f || !g_pFullFileSystem )
+		return;
+
+	int nSize = (int)g_pFullFileSystem->Size( f );
+	if ( nSize <= 0 )
+		return;
+
+	if ( nSize >= nOutSize )
+		nSize = nOutSize - 1;
+
+	int nRead = g_pFullFileSystem->Read( pszOut, nSize, f );
+	if ( nRead <= 0 )
+	{
+		pszOut[0] = '\0';
+		return;
+	}
+	pszOut[nRead] = '\0';
+
+	// Take the first non-empty line and trim CR/LF/whitespace
+	char *pLine = pszOut;
+	while ( *pLine == ' ' || *pLine == '\t' || *pLine == '\r' || *pLine == '\n' )
+		++pLine;
+	char *pEnd = pLine;
+	while ( *pEnd && *pEnd != '\r' && *pEnd != '\n' )
+		++pEnd;
+	*pEnd = '\0';
+
+	// Strip "playvideo_exitcommand <vid> " prefix if present so map launches directly
+	if ( !Q_strnicmp( pLine, "playvideo_exitcommand ", 22 ) )
+	{
+		const char *pMap = Q_stristr( pLine, "map " );
+		if ( pMap )
+			pLine = const_cast<char *>( pMap );
+	}
+
+	if ( pLine != pszOut )
+	{
+		Q_memmove( pszOut, pLine, strlen( pLine ) + 1 );
+	}
+}
 static int __cdecl ChapterSortFunc(const void *elem1, const void *elem2)
 {
 	chapter_t *c1 = (chapter_t *)elem1;
@@ -66,6 +149,140 @@ static int __cdecl ChapterSortFunc(const void *elem1, const void *elem2)
 	// compare strings third
 	return strcmp(c1->filename, c2->filename);
 }
+
+static void PrioritizeEpisodeAssetsForChapters( const char *pszSteamRoot, const char *pszHubGame )
+{
+	if ( !g_pFullFileSystem || !pszSteamRoot || !pszHubGame )
+		return;
+
+	char szPath[MAX_PATH];
+
+	// Load per-episode localization file so EP1 / EP2 chapter titles resolve cleanly
+	if ( !Q_stricmp( pszHubGame, "episodic" ) )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\episodic\\resource\\episodic_english.txt", pszSteamRoot );
+		g_pVGuiLocalize->AddFile( szPath, NULL, true );
+	}
+	else if ( !Q_stricmp( pszHubGame, "ep2" ) )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\ep2\\resource\\ep2_english.txt", pszSteamRoot );
+		g_pVGuiLocalize->AddFile( szPath, NULL, true );
+	}
+	else if ( !Q_stricmp( pszHubGame, "hl2" ) )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\hl2\\resource\\hl2_english.txt", pszSteamRoot );
+		g_pVGuiLocalize->AddFile( szPath, NULL, true );
+	}
+
+	// Ensure the active game's VPKs sit at the head of GAME search paths (below hl2_complete)
+	// so shared filenames like materials/vgui/chapters/chapter1.vtf resolve to the active episode.
+	const char *pRemoveList[] =
+	{
+		"%s\\ep2\\ep2_pak.vpk",
+		"%s\\ep2",
+		"%s\\episodic\\ep1_pak.vpk",
+		"%s\\episodic",
+		"%s\\hl2\\hl2_textures.vpk",
+		"%s\\hl2\\hl2_misc.vpk",
+		"%s\\hl2_complete\\hl2_complete_misc.vpk",
+	};
+	for ( int i = 0; i < (int)ARRAYSIZE( pRemoveList ); ++i )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), pRemoveList[i], pszSteamRoot );
+		g_pFullFileSystem->RemoveSearchPath( szPath, "GAME" );
+	}
+
+	// Base hl2 textures/misc first
+	Q_snprintf( szPath, sizeof( szPath ), "%s\\hl2\\hl2_misc.vpk", pszSteamRoot );
+	g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+	Q_snprintf( szPath, sizeof( szPath ), "%s\\hl2\\hl2_textures.vpk", pszSteamRoot );
+	g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+
+	// Overlay episodic above hl2 when episodic or ep2 is active
+	if ( !Q_stricmp( pszHubGame, "episodic" ) || !Q_stricmp( pszHubGame, "ep2" ) )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\episodic", pszSteamRoot );
+		g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\episodic\\ep1_pak.vpk", pszSteamRoot );
+		g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+	}
+
+	// Overlay ep2 above episodic when ep2 is active
+	if ( !Q_stricmp( pszHubGame, "ep2" ) )
+	{
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\ep2", pszSteamRoot );
+		g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+		Q_snprintf( szPath, sizeof( szPath ), "%s\\ep2\\ep2_pak.vpk", pszSteamRoot );
+		g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+	}
+
+	// Keep hl2_complete at the very head so 20th Anniversary UI/fonts always win
+	Q_snprintf( szPath, sizeof( szPath ), "%s\\hl2_complete\\hl2_complete_misc.vpk", pszSteamRoot );
+	g_pFullFileSystem->AddSearchPath( szPath, "GAME", PATH_ADD_TO_HEAD );
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: Chapter thumbnail panel that crops padded 256x128 (152x86) HL2 VTFs
+//          and scales full-bleed thumbnails to fill the entire rectangle.
+//-----------------------------------------------------------------------------
+class CChapterThumbnailPanel : public vgui::ImagePanel
+{
+	DECLARE_CLASS_SIMPLE( CChapterThumbnailPanel, vgui::ImagePanel );
+
+	int m_nTextureID;
+	bool m_bHasCustomTexture;
+
+public:
+	CChapterThumbnailPanel( Panel *parent, const char *name ) : BaseClass( parent, name )
+	{
+		m_nTextureID = -1;
+		m_bHasCustomTexture = false;
+		SetShouldScaleImage( true );
+	}
+
+	void LoadChapterThumbnail( const char *pszMaterial )
+	{
+		SetShouldScaleImage( true );
+		char szVguiPath[MAX_PATH];
+		Q_snprintf( szVguiPath, sizeof( szVguiPath ), "vgui/%s", pszMaterial );
+		m_nTextureID = surface()->CreateNewTextureID();
+		surface()->DrawSetTextureFile( m_nTextureID, szVguiPath, true, true );
+		m_bHasCustomTexture = surface()->IsTextureIDValid( m_nTextureID );
+		if ( !m_bHasCustomTexture )
+		{
+			SetImage( pszMaterial );
+		}
+	}
+
+	virtual void Paint()
+	{
+		if ( !m_bHasCustomTexture || m_nTextureID < 0 )
+		{
+			BaseClass::Paint();
+			return;
+		}
+
+		int wide, tall;
+		GetSize( wide, tall );
+		if ( wide <= 0 || tall <= 0 )
+			return;
+
+		int texW = 0, texH = 0;
+		surface()->DrawGetTextureSize( m_nTextureID, texW, texH );
+		surface()->DrawSetColor( 255, 255, 255, GetAlpha() );
+		surface()->DrawSetTexture( m_nTextureID );
+
+		// Classic HL2 / EP1 / EP2 chapter VTFs are 256x128 with 152x86 content in the top-left corner
+		if ( texW == 256 && texH == 128 )
+		{
+			surface()->DrawTexturedSubRect( 0, 0, wide, tall, 0.0f, 0.0f, 152.0f / 256.0f, 86.0f / 128.0f );
+		}
+		else
+		{
+			surface()->DrawTexturedRect( 0, 0, wide, tall );
+		}
+	}
+};
 
 //-----------------------------------------------------------------------------
 // Purpose: invisible panel used for selecting a chapter panel
@@ -111,7 +328,7 @@ class CGameChapterPanel : public vgui::EditablePanel
 	DECLARE_CLASS_SIMPLE( CGameChapterPanel, vgui::EditablePanel );
 
 	ImagePanel *m_pLevelPicBorder;
-	ImagePanel *m_pLevelPic;
+	CChapterThumbnailPanel *m_pLevelPic;
 	ImagePanel *m_pCommentaryIcon;
 	Label *m_pChapterLabel;
 	Label *m_pChapterNameLabel;
@@ -122,6 +339,7 @@ class CGameChapterPanel : public vgui::EditablePanel
 	Color m_FillColor;
 
 	char m_szConfigFile[_MAX_PATH];
+	char m_szLaunchCommand[256];
 	char m_szChapter[32];
 
 	bool m_bTeaserChapter;
@@ -134,10 +352,11 @@ public:
 	CGameChapterPanel( CNewGameDialog *parent, const char *name, const char *chapterName, int chapterIndex, const char *chapterNumber, const char *chapterConfigFile, bool bCommentary ) : BaseClass( parent, name )
 	{
 		Q_strncpy( m_szConfigFile, chapterConfigFile, sizeof(m_szConfigFile) );
+		m_szLaunchCommand[0] = '\0';
 		Q_strncpy( m_szChapter, chapterNumber, sizeof(m_szChapter) );
 
 		m_pLevelPicBorder = SETUP_PANEL( new ImagePanel( this, "LevelPicBorder" ) );
-		m_pLevelPic = SETUP_PANEL( new ImagePanel( this, "LevelPic" ) );
+		m_pLevelPic = SETUP_PANEL( new CChapterThumbnailPanel( this, "LevelPic" ) );
 		m_pCommentaryIcon = NULL;
 		m_bCommentaryMode = bCommentary;
 		m_bIsSelected = false;
@@ -176,7 +395,7 @@ public:
 		{
 			*ext = 0;
 		}
-		m_pLevelPic->SetImage(szMaterial);
+		m_pLevelPic->LoadChapterThumbnail(szMaterial);
 
 		int px, py;
 		m_pLevelPicBorder->GetPos( px, py );
@@ -252,6 +471,16 @@ public:
 		m_pLevelPic->SetAlpha( 255 );
 	}
 
+	void SetLaunchCommand( const char *pszCmd )
+	{
+		Q_strncpy( m_szLaunchCommand, pszCmd ? pszCmd : "", sizeof( m_szLaunchCommand ) );
+	}
+
+	const char *GetLaunchCommand() const
+	{
+		return m_szLaunchCommand;
+	}
+
 	const char *GetConfigFile()
 	{
 		return m_szConfigFile;
@@ -317,6 +546,7 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 	m_ButtonPressed = SCROLL_NONE;
 	m_ScrollDirection = SCROLL_NONE;
 	m_pCommentaryLabel = NULL;
+	m_pCommentaryCheckbox = NULL;
 
 	m_iBonusSelection = 0;
 	m_bScrollToFirstBonusMap = false;
@@ -330,6 +560,9 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 
 	vgui::Button *cancel = new vgui::Button( this, "Cancel", "#GameUI_Cancel" );
 	cancel->SetCommand( "Close" );
+
+	m_pCommentaryCheckbox = new vgui::CheckButton( this, "Commentary", "#HL2_Enable_Commentary" );
+	m_pCommentaryCheckbox->AddActionSignalTarget( this );
 
 	m_pCenterBg = SETUP_PANEL( new Panel( this, "CenterBG" ) );
 	m_pCenterBg->SetVisible( false );
@@ -371,8 +604,48 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 
 	char szFullFileName[MAX_PATH];
 	int chapterIndex = 0;
+	memset( chapters, 0, sizeof( chapters ) );
 
-	if ( IsPC() || !IsX360() )
+	const char *pszHubGame = ( BasePanel() && BasePanel()->HasActiveHubGame() ) ? BasePanel()->GetSelectedGame() : NULL;
+
+	if ( pszHubGame && pszHubGame[0] && ( IsPC() || !IsX360() ) )
+	{
+		// Scan the selected hub game's Steam cfg/chapter*.cfg directly (read-only)
+		char szSteamRoot[MAX_PATH];
+		FindSteamHL2RootForChapters( szSteamRoot, sizeof( szSteamRoot ) );
+		PrioritizeEpisodeAssetsForChapters( szSteamRoot, pszHubGame );
+
+		char szWildcard[MAX_PATH];
+		Q_snprintf( szWildcard, sizeof( szWildcard ), "%s\\%s\\cfg\\chapter*.cfg", szSteamRoot, pszHubGame );
+
+		FileFindHandle_t findHandle = FILESYSTEM_INVALID_FIND_HANDLE;
+		const char *fileName = g_pFullFileSystem->FindFirstEx( szWildcard, NULL, &findHandle );
+		while ( fileName && chapterIndex < MAX_CHAPTERS )
+		{
+			if ( fileName[0] )
+			{
+				Q_snprintf( szFullFileName, sizeof( szFullFileName ), "%s\\%s\\cfg\\%s", szSteamRoot, pszHubGame, fileName );
+				FileHandle_t f = g_pFullFileSystem->Open( szFullFileName, "rb", NULL );
+				if ( f )
+				{
+					if ( g_pFullFileSystem->Size( f ) > 0 )
+					{
+						Q_strncpy( chapters[chapterIndex].filename, fileName, sizeof( chapters[chapterIndex].filename ) );
+						ParseChapterLaunchCommand( f, chapters[chapterIndex].launchCmd, sizeof( chapters[chapterIndex].launchCmd ) );
+						++chapterIndex;
+					}
+					g_pFullFileSystem->Close( f );
+				}
+			}
+			fileName = g_pFullFileSystem->FindNext( findHandle );
+		}
+		if ( findHandle != FILESYSTEM_INVALID_FIND_HANDLE )
+		{
+			g_pFullFileSystem->FindClose( findHandle );
+		}
+		Msg( "[MenuHub] Loaded %d chapters for '%s'.\n", chapterIndex, pszHubGame );
+	}
+	else if ( IsPC() || !IsX360() )
 	{
 		FileFindHandle_t findHandle = FILESYSTEM_INVALID_FIND_HANDLE;
 		const char *fileName = "cfg/chapter*.cfg";
@@ -461,6 +734,10 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 
 	const char *unlockedChapter = var.IsValid() ? var.GetString() : "1";
 	int iUnlockedChapter = atoi(unlockedChapter);
+	if ( pszHubGame && pszHubGame[0] && iUnlockedChapter < 1 )
+	{
+		iUnlockedChapter = 1;
+	}
 
 	// add chapters to combobox
 	for (int i = 0; i < chapterIndex; i++)
@@ -475,13 +752,29 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 			*ext = 0;
 		}
 
-		const char *pGameDir = COM_GetModDirectory();
+		const char *pGameDir = ( pszHubGame && pszHubGame[0] ) ? pszHubGame : COM_GetModDirectory();
 
 		char chapterName[64];
 		Q_snprintf(chapterName, sizeof(chapterName), "#%s_Chapter%s_Title", pGameDir, chapterID);
+		if ( pszHubGame && pszHubGame[0] && !g_pVGuiLocalize->Find( chapterName ) )
+		{
+			// Fallback to ep1 token or plain chapter label if localization token isn't loaded
+			if ( !Q_stricmp( pGameDir, "episodic" ) )
+			{
+				Q_snprintf( chapterName, sizeof( chapterName ), "#ep1_Chapter%s_Title", chapterID );
+			}
+			if ( !g_pVGuiLocalize->Find( chapterName ) )
+			{
+				Q_snprintf( chapterName, sizeof( chapterName ), "Chapter %s", chapterID );
+			}
+		}
 
 		Q_snprintf( szFullFileName, sizeof( szFullFileName ), "%s", fileName );
 		CGameChapterPanel *chapterPanel = SETUP_PANEL( new CGameChapterPanel( this, NULL, chapterName, i, chapterID, szFullFileName, m_bCommentaryMode ) );
+		if ( chapters[i].launchCmd[0] )
+		{
+			chapterPanel->SetLaunchCommand( chapters[i].launchCmd );
+		}
 		chapterPanel->SetVisible( false );
 
 		UpdatePanelLockedStatus( iUnlockedChapter, i + 1, chapterPanel );
@@ -512,6 +805,21 @@ CNewGameDialog::CNewGameDialog(vgui::Panel *parent, bool bCommentaryMode) : Base
 		 pKeys = BasePanel()->GetConsoleControlSettings()->FindKey( "NewGameDialog.res" );
 	}
 	LoadControlSettings( "Resource/NewGameDialog.res", NULL, pKeys );
+
+	// Hide Developer Commentary checkbox if not positioned in the active NewGameDialog.res (e.g. EZ2)
+	if ( m_pCommentaryCheckbox )
+	{
+		int cx = 0, cy = 0;
+		m_pCommentaryCheckbox->GetPos( cx, cy );
+		if ( ( cx == 0 && cy == 0 ) || GameUI().IsConsoleUI() )
+		{
+			m_pCommentaryCheckbox->SetVisible( false );
+		}
+		else
+		{
+			m_pCommentaryCheckbox->SetSelected( m_bCommentaryMode );
+		}
+	}
 
 	// Reset all properties
 	for ( int i = 0; i < NUM_SLOTS; ++i )
@@ -599,6 +907,9 @@ void CNewGameDialog::Activate( void )
 	if ( m_pCommentaryLabel )
 		m_pCommentaryLabel->SetVisible( m_bCommentaryMode );
 
+	if ( m_pCommentaryCheckbox && m_pCommentaryCheckbox->IsVisible() )
+		m_pCommentaryCheckbox->SetSelected( m_bCommentaryMode );
+
 	// work out which chapters are unlocked
 	ConVarRef var( "sv_unlockedchapters" );
 	const char *unlockedChapter = var.IsValid() ? var.GetString() : "1";
@@ -617,6 +928,26 @@ void CNewGameDialog::Activate( void )
 	}
 
 	BaseClass::Activate();
+}
+
+//-----------------------------------------------------------------------------
+// Purpose: Toggle Developer Commentary directly from the New Game dialog
+//-----------------------------------------------------------------------------
+void CNewGameDialog::OnCheckButtonChecked( vgui::Panel *panel )
+{
+	if ( panel == m_pCommentaryCheckbox && m_pCommentaryCheckbox )
+	{
+		m_bCommentaryMode = m_pCommentaryCheckbox->IsSelected();
+		SetTitle( m_bCommentaryMode ? "#GameUI_LoadCommentary" : "#GameUI_NewGame", true );
+		if ( m_pCommentaryLabel )
+			m_pCommentaryLabel->SetVisible( m_bCommentaryMode );
+
+		for ( int i = 0; i < m_ChapterPanels.Count(); i++ )
+		{
+			if ( m_ChapterPanels[i] )
+				m_ChapterPanels[i]->SetCommentaryMode( m_bCommentaryMode );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -659,6 +990,9 @@ void CNewGameDialog::ApplySchemeSettings( vgui::IScheme *pScheme )
 	m_pCommentaryLabel = dynamic_cast<vgui::Label*>( FindChildByName( "CommentaryUnlock" ) );
 	if ( m_pCommentaryLabel )
 		m_pCommentaryLabel->SetVisible( m_bCommentaryMode );
+
+	if ( m_pCommentaryCheckbox && m_pCommentaryCheckbox->IsVisible() )
+		m_pCommentaryCheckbox->SetSelected( m_bCommentaryMode );
 
 	if ( GameUI().IsConsoleUI() )
 	{
@@ -1378,7 +1712,16 @@ void CNewGameDialog::StartGame( void )
 	{
 		char mapcommand[512];
 		mapcommand[0] = 0;
-		Q_snprintf( mapcommand, sizeof( mapcommand ), "disconnect\ndeathmatch 0\nprogress_enable\nexec %s\n", m_ChapterPanels[m_iSelectedChapter]->GetConfigFile() );
+		const char *pszLaunchCmd = m_ChapterPanels[m_iSelectedChapter]->GetLaunchCommand();
+		if ( pszLaunchCmd && pszLaunchCmd[0] )
+		{
+			Q_snprintf( mapcommand, sizeof( mapcommand ), "disconnect\ndeathmatch 0\nprogress_enable\n%s\n", pszLaunchCmd );
+			Msg( "[MenuHub] Starting chapter '%s' via '%s'\n", m_ChapterPanels[m_iSelectedChapter]->GetConfigFile(), pszLaunchCmd );
+		}
+		else
+		{
+			Q_snprintf( mapcommand, sizeof( mapcommand ), "disconnect\ndeathmatch 0\nprogress_enable\nexec %s\n", m_ChapterPanels[m_iSelectedChapter]->GetConfigFile() );
+		}
 
 		// Set commentary
 		ConVarRef commentary( "commentary" );
