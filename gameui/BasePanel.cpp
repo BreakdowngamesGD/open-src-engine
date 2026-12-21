@@ -427,7 +427,8 @@ public:
 			MenuItem *menuItem = dynamic_cast<MenuItem *>(child);
 			if (menuItem)
 			{
-				if ( Q_strcmp( menuItem->GetCommand()->GetString("command", ""), itemName ) == 0 )
+				KeyValues *pCmd = menuItem->GetCommand();
+				if ( pCmd && Q_strcmp( pCmd->GetString("command", ""), itemName ) == 0 )
 				{
 					menuItem->SetBlink( state );
 				}
@@ -632,6 +633,25 @@ public:
 		bool isSteam = IsPC() && ( CommandLine()->FindParm("-steam") != 0 );
 		bool bIsConsoleUI = GameUI().IsConsoleUI();
 
+		// Only apply MenuCategory filtering when the active GameMenu.res actually uses MenuCategory
+		// (preserves legacy flat GameMenu.res files such as EZ2, including duplicate sibling keys).
+		bool bHasMenuCategories = false;
+		if ( !isInGame && pszMenuCategory && pszMenuCategory[0] )
+		{
+			for ( int i = 0; i < GetChildCount(); i++ )
+			{
+				MenuItem *menuItem = dynamic_cast<MenuItem *>( GetChild( i ) );
+				if ( menuItem && menuItem->GetUserData() )
+				{
+					if ( menuItem->GetUserData()->GetString( "MenuCategory", "" )[0] != '\0' )
+					{
+						bHasMenuCategories = true;
+						break;
+					}
+				}
+			}
+		}
+
 		// disabled save button if we're not in a game
 		for (int i = 0; i < GetChildCount(); i++)
 		{
@@ -697,7 +717,7 @@ public:
 				}
 
 				// Filter MenuCategory items on main menu (leaves stock mods without MenuCategory untouched)
-				if ( !isInGame && pszMenuCategory && pszMenuCategory[0] )
+				if ( bHasMenuCategories && !isInGame && pszMenuCategory && pszMenuCategory[0] )
 				{
 					const char *pszItemCategory = kv->GetString( "MenuCategory", "" );
 					if ( pszItemCategory[0] && Q_stricmp( pszItemCategory, pszMenuCategory ) != 0 )
@@ -781,8 +801,10 @@ private:
 void CGameMenu::OnCursorEnteredMenuItem(VPANEL menuItem)
 {
 	MenuItem *item = static_cast<MenuItem *>(ipanel()->GetPanel(menuItem, GetModuleName()));
+	if ( !item )
+		return;
 	KeyValues *pCommand = item->GetCommand();
-	if ( !pCommand->GetFirstSubKey() )
+	if ( !pCommand || !pCommand->GetFirstSubKey() )
 		return;
 	const char *pszCmd = pCommand->GetFirstSubKey()->GetString();
 	if ( !pszCmd || !pszCmd[0] )

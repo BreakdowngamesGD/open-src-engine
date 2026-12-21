@@ -11,6 +11,37 @@
 
 extern ConVar r_flashlight_version2;
 
+// Mapbase / EZ2 SDK_* shader aliases -> stock DX9 shaders
+DEFINE_FALLBACK_SHADER( SDK_UnlitGeneric, UnlitGeneric )
+DEFINE_FALLBACK_SHADER( SDK_LightmappedGeneric, LightmappedGeneric )
+DEFINE_FALLBACK_SHADER( SDK_VertexLitGeneric, VertexLitGeneric )
+DEFINE_FALLBACK_SHADER( SDK_DecalModulate, DecalModulate )
+DEFINE_FALLBACK_SHADER( SDK_WorldVertexTransition, WorldVertexTransition )
+DEFINE_FALLBACK_SHADER( SDK_Water, Water )
+DEFINE_FALLBACK_SHADER( SDK_Refract, Refract )
+DEFINE_FALLBACK_SHADER( SDK_Cable, Cable )
+DEFINE_FALLBACK_SHADER( SDK_UnlitTwoTexture, UnlitTwoTexture )
+DEFINE_FALLBACK_SHADER( SDK_Teeth, Teeth )
+DEFINE_FALLBACK_SHADER( SDK_EyeRefract, EyeRefract )
+DEFINE_FALLBACK_SHADER( SDK_Eyes, Eyes )
+DEFINE_FALLBACK_SHADER( SDK_LightmappedReflective, LightmappedReflective )
+DEFINE_FALLBACK_SHADER( SDK_ShatteredGlass, ShatteredGlass )
+DEFINE_FALLBACK_SHADER( SDK_Core, Core )
+DEFINE_FALLBACK_SHADER( SDK_Sprite, Sprite )
+DEFINE_FALLBACK_SHADER( SDK_SpriteCard, Spritecard )
+DEFINE_FALLBACK_SHADER( SDK_Screenspace_General, screenspace_general )
+DEFINE_FALLBACK_SHADER( SDK_Modulate, Modulate )
+DEFINE_FALLBACK_SHADER( SDK_Cloak, Cloak )
+DEFINE_FALLBACK_SHADER( SDK_VortWarp, VortWarp )
+DEFINE_FALLBACK_SHADER( SDK_Aftershock, Aftershock )
+DEFINE_FALLBACK_SHADER( SDK_Portal, Portal )
+DEFINE_FALLBACK_SHADER( SDK_MotionBlur, MotionBlur )
+DEFINE_FALLBACK_SHADER( SDK_Shadow, Shadow )
+DEFINE_FALLBACK_SHADER( SDK_WindowImposter, WindowImposter )
+DEFINE_FALLBACK_SHADER( SDK_ParticleLitGeneric, ParticleLitGeneric_DX9 )
+DEFINE_FALLBACK_SHADER( SDK_SplineRope, Cable )
+DEFINE_FALLBACK_SHADER( SDK_Engine_Post, Engine_Post )
+
 BEGIN_VS_SHADER( UnlitGeneric, "Help for UnlitGeneric" )
 
 	BEGIN_SHADER_PARAMS

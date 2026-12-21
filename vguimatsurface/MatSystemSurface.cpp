@@ -1853,7 +1853,10 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontName, const char *fon
 	bFound = g_pFullFileSystem->GetLocalPath( fontFileName, fullPath, sizeof( fullPath ) );
 	if ( !bFound )
 	{
-		Warning( "Couldn't find custom font file '%s'\n", fontFileName );
+		if ( !Q_stristr( fontFileName, "GorDIN" ) )
+		{
+			Warning( "Couldn't find custom font file '%s'\n", fontFileName );
+		}
 		return false;
 	}
 

@@ -2329,6 +2329,7 @@ private:
 
 	SearchPathCache *FindCacheForSearchPath( const char *pszSearchPath );
 	SearchPathCache *CreateCacheForSearchPath( const char *pszSearchPath );
+	void RefreshSearchPathCaches();
 
 	static void GetSoundFilename( char *szResult, int nResultSize, const char *pszInputFilename );
 
@@ -2378,14 +2379,20 @@ bool CAudioSourceCache::Init( unsigned int memSize )
 		return true;
 	}
 
+	RefreshSearchPathCaches();
+
+	return true;
+}
+
+void CAudioSourceCache::RefreshSearchPathCaches()
+{
 	// Gather up list of search paths
 	CUtlVector< CUtlString > vecSearchPaths;
 	GetSearchPath( vecSearchPaths, "game" );
 
-	// Create corresponding caches
+	// Create corresponding caches for any newly-mounted search paths
 	FOR_EACH_VEC( vecSearchPaths, idxSearchPath )
 	{
-
 		// Standardize the name
 		char szSearchPath[ MAX_PATH ];
 		V_strcpy_safe( szSearchPath, vecSearchPaths[idxSearchPath] );
@@ -2398,7 +2405,6 @@ bool CAudioSourceCache::Init( unsigned int memSize )
 		{
 			if ( V_stricmp( szSearchPath, m_vecCaches[idxCache]->m_szSearchPath ) == 0 )
 			{
-				Assert( V_strcmp( szSearchPath, m_vecCaches[idxCache]->m_szSearchPath ) == 0 ); // case *should* match exactly
 				bFound = true;
 				break;
 			}
@@ -2406,12 +2412,10 @@ bool CAudioSourceCache::Init( unsigned int memSize )
 		if ( bFound )
 			continue;
 
-		// Add a ceche
+		// Add a cache
 		SearchPathCache *pCache = CreateCacheForSearchPath( szSearchPath );
 		m_vecCaches.AddToTail( pCache );
 	}
-
-	return true;
 }
 
 CAudioSourceCache::SearchPathCache *CAudioSourceCache::FindCacheForSearchPath( const char *pszSearchPath )
@@ -2494,6 +2498,10 @@ void CAudioSourceCache::CheckSaveDirtyCaches()
 		SearchPathCache *pCache = m_vecCaches[idx];
 		if ( pCache->IsDirty() && pCache->GetNumElements() > 0 )
 		{
+			// Never write .sound.cache files into read-only Steam game directories
+			if ( V_stristr( pCache->GetRepositoryFileName(), "steamapps" ) != NULL )
+				continue;
+
 			Msg( "Saving %s\n", pCache->GetRepositoryFileName() );
 			pCache->Save();
 		}
@@ -2576,11 +2584,24 @@ CAudioSourceCache::SearchPathCache *CAudioSourceCache::LookUpCacheEntry( const c
 	FOR_EACH_VEC( m_vecCaches, idx )
 	{
 		SearchPathCache *pCache = m_vecCaches[idx];
-		if ( V_strncmp( pCache->m_szSearchPath, szAbsFilename, V_strlen( pCache->m_szSearchPath ) ) == 0 )
+		if ( V_strnicmp( pCache->m_szSearchPath, szAbsFilename, V_strlen( pCache->m_szSearchPath ) ) == 0 )
 		{
 			return pCache;
 		}
 	}
+
+	// Lazily-mounted search paths (e.g. ep1_pak.vpk / ep2_pak.vpk / lostcoast_pak.vpk) may have been
+	// added after CAudioSourceCache::Init(); refresh the cache list and retry once.
+	RefreshSearchPathCaches();
+	FOR_EACH_VEC( m_vecCaches, idx )
+	{
+		SearchPathCache *pCache = m_vecCaches[idx];
+		if ( V_strnicmp( pCache->m_szSearchPath, szAbsFilename, V_strlen( pCache->m_szSearchPath ) ) == 0 )
+		{
+			return pCache;
+		}
+	}
+
 	Warning( "Cannot figure out which search path %s came from.  Absolute path is %s\n", szRelFilename, szAbsFilename );
 
 	SearchPathCache *pCache = NULL;

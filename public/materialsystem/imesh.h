@@ -1237,14 +1237,14 @@ inline void CVertexBuilder::FastVertexSSE( const ModelVertexDX7_t &vertex )
 			movntps [edi + 32], xmm2
 	}
 #elif defined(GNUC) || defined(PLATFORM_WINDOWS_PC64)
-	const char *pRead = (char *)&vertex;
+	const char *pRead = (const char *)&vertex;
 	char *pCurrPos = (char *)m_pCurrPosition;
-	__m128 m1 = _mm_load_ps( (float *)pRead );
-	__m128 m2 = _mm_load_ps( (float *)((intp)pRead + 16) );
-	__m128 m3 = _mm_load_ps( (float *)((intp)pRead + 32) );
-	_mm_stream_ps( (float *)pCurrPos, m1 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 16), m2 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 32), m3 );
+	__m128 m1 = _mm_loadu_ps( (const float *)pRead );
+	__m128 m2 = _mm_loadu_ps( (const float *)((intp)pRead + 16) );
+	__m128 m3 = _mm_loadu_ps( (const float *)((intp)pRead + 32) );
+	_mm_storeu_ps( (float *)pCurrPos, m1 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 16), m2 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 32), m3 );
 #else
 	Error( "Implement CMeshBuilder::FastVertexSSE(dx7)" );
 #endif
@@ -1310,37 +1310,37 @@ inline void CVertexBuilder::Fast4VerticesSSE(
 
 	}
 #elif defined(__arm__) || defined(PLATFORM_WINDOWS_PC64)
-	const void *pReadA = &vtx_a;
-	const void *pReadB = &vtx_b;
-	const void *pReadC = &vtx_c;
-	const void *pReadD = &vtx_d;
+	const void *pReadA = vtx_a;
+	const void *pReadB = vtx_b;
+	const void *pReadC = vtx_c;
+	const void *pReadD = vtx_d;
 
 	void *pCurrPos = m_pCurrPosition;
 
-	__m128 m1 = _mm_load_ps( (float *)pReadA );
-	__m128 m2 = _mm_load_ps( (float *)((intp)pReadA + 16) );
-	__m128 m3 = _mm_load_ps( (float *)((intp)pReadA + 32) );
-	__m128 m4 = _mm_load_ps( (float *)pReadB );
-	__m128 m5 = _mm_load_ps( (float *)((intp)pReadB + 16) );
-	__m128 m6 = _mm_load_ps( (float *)((intp)pReadB + 32) );
-	_mm_stream_ps( (float *)pCurrPos, m1 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 16), m2 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 32), m3 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 48), m4 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 64), m5 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 80), m6 );
-	m1 = _mm_load_ps( (float *)pReadC );
-	m2 = _mm_load_ps( (float *)((intp)pReadC + 16) );
-	m3 = _mm_load_ps( (float *)((intp)pReadC + 32) );
-	m4 = _mm_load_ps( (float *)pReadD );
-	m5 = _mm_load_ps( (float *)((intp)pReadD + 16) );
-	m6 = _mm_load_ps( (float *)((intp)pReadD + 32) );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 0+96), m1 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 16+96), m2 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 32+96), m3 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 48+96), m4 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 64+96), m5 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 80+96), m6 );
+	__m128 m1 = _mm_loadu_ps( (const float *)pReadA );
+	__m128 m2 = _mm_loadu_ps( (const float *)((intp)pReadA + 16) );
+	__m128 m3 = _mm_loadu_ps( (const float *)((intp)pReadA + 32) );
+	__m128 m4 = _mm_loadu_ps( (const float *)pReadB );
+	__m128 m5 = _mm_loadu_ps( (const float *)((intp)pReadB + 16) );
+	__m128 m6 = _mm_loadu_ps( (const float *)((intp)pReadB + 32) );
+	_mm_storeu_ps( (float *)pCurrPos, m1 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 16), m2 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 32), m3 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 48), m4 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 64), m5 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 80), m6 );
+	m1 = _mm_loadu_ps( (const float *)pReadC );
+	m2 = _mm_loadu_ps( (const float *)((intp)pReadC + 16) );
+	m3 = _mm_loadu_ps( (const float *)((intp)pReadC + 32) );
+	m4 = _mm_loadu_ps( (const float *)pReadD );
+	m5 = _mm_loadu_ps( (const float *)((intp)pReadD + 16) );
+	m6 = _mm_loadu_ps( (const float *)((intp)pReadD + 32) );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 0+96), m1 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 16+96), m2 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 32+96), m3 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 48+96), m4 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 64+96), m5 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 80+96), m6 );
 #else
 	Error( "Implement CMeshBuilder::Fast4VerticesSSE\n");
 #endif
@@ -1463,14 +1463,14 @@ inline void CVertexBuilder::FastVertexSSE( const ModelVertexDX8_t &vertex )
 						  "movntps %%xmm3, 48(%1)\n"
 						  :: "r" (pRead), "r" (pCurrPos) : "memory"); */
 
-	__m128 m1 = _mm_load_ps( (float *)pRead );
-	__m128 m2 = _mm_load_ps( (float *)((intp)pRead + 16) );
-	__m128 m3 = _mm_load_ps( (float *)((intp)pRead + 32) );
-	__m128 m4 = _mm_load_ps( (float *)((intp)pRead + 48) );
-	_mm_stream_ps( (float *)pCurrPos, m1 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 16), m2 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 32), m3 );
-	_mm_stream_ps( (float *)((intp)pCurrPos + 48), m4 );
+	__m128 m1 = _mm_loadu_ps( (const float *)pRead );
+	__m128 m2 = _mm_loadu_ps( (const float *)((intp)pRead + 16) );
+	__m128 m3 = _mm_loadu_ps( (const float *)((intp)pRead + 32) );
+	__m128 m4 = _mm_loadu_ps( (const float *)((intp)pRead + 48) );
+	_mm_storeu_ps( (float *)pCurrPos, m1 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 16), m2 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 32), m3 );
+	_mm_storeu_ps( (float *)((intp)pCurrPos + 48), m4 );
 #else
 	Error( "Implement CMeshBuilder::FastVertexSSE((dx8)" );
 #endif

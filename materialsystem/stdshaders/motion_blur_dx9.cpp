@@ -20,6 +20,7 @@ DEFINE_FALLBACK_SHADER( MotionBlur, MotionBlur_dx9 )
 BEGIN_VS_SHADER_FLAGS( MotionBlur_dx9, "Motion Blur", SHADER_NOT_EDITABLE )
 	BEGIN_SHADER_PARAMS
 		SHADER_PARAM( MOTIONBLURINTERNAL, SHADER_PARAM_TYPE_VEC4, "[0 0 0 0]", "Internal motion blur value set by proxy" )
+		SHADER_PARAM( MOTIONBLURVIEWPORTINTERNAL, SHADER_PARAM_TYPE_VEC4, "[0 0 1 1]", "Internal motion blur viewport value set by proxy" )
 	END_SHADER_PARAMS
 
 	SHADER_INIT_PARAMS()

@@ -89,6 +89,7 @@ InitReturnVal_t CSceneFileCache::Init()
 			{
 				Error( "CSceneFileCache: Bad scene image file %s\n", pSceneImageName );
 			}
+			Msg( "[SceneFileCache] Loaded '%s' (%d scenes, %d bytes)\n", pSceneImageName, pHeader->nNumScenes, m_SceneImageFile.TellMaxPut() );
 		}
 		else
 		{

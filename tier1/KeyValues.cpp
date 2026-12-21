@@ -2073,7 +2073,7 @@ void KeyValues::ParseIncludedKeys( char const *resourceName, const char *filetoi
 	Assert( pFileSystem );
 	
 	// Load it...
-	if ( !pFileSystem )
+	if ( !pFileSystem || !resourceName || !filetoinclude || !filetoinclude[0] )
 	{
 		return;
 	}
@@ -2148,6 +2148,9 @@ void KeyValues::MergeBaseKeys( CUtlVector< KeyValues * >& baseKeys )
 //-----------------------------------------------------------------------------
 void KeyValues::RecursiveMergeKeyValues( KeyValues *baseKV )
 {
+	if ( !baseKV )
+		return;
+
 	// Merge ourselves
 	// we always want to keep our value, so nothing to do here
 

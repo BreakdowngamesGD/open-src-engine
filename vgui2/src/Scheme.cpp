@@ -700,6 +700,10 @@ void CScheme::LoadFonts()
 		const char *fontFile = kv->GetString();
 		if (fontFile && *fontFile)
 		{
+			if ( g_pFullFileSystem && !g_pFullFileSystem->FileExists( fontFile ) )
+			{
+				continue;
+			}
 			g_pSurface->AddCustomFontFile( NULL, fontFile );
 		}
 		else
@@ -745,9 +749,11 @@ void CScheme::LoadFonts()
 
 			if ( fontFile && *fontFile )
 			{
-				g_pSurface->AddCustomFontFile( pszName, fontFile );
-
-				if ( bUseRange )
+				if ( g_pFullFileSystem && !g_pFullFileSystem->FileExists( fontFile ) )
+				{
+					continue;
+				}
+				if ( g_pSurface->AddCustomFontFile( pszName, fontFile ) && bUseRange )
 				{
 					SetFontRange( pszName, nRangeMin, nRangeMax );
 				}
